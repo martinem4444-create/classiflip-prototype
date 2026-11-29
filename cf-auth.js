@@ -32,6 +32,59 @@
   var client = window.supabase.createClient(CF_SUPABASE_URL, CF_SUPABASE_KEY);
   window.CFAuth = { client: client };
 
+  /* Turnstile (Nov 28, 2026): one widget per account pane, rendered by
+   * this file so no page markup changes are needed. The token goes to
+   * Supabase Auth as captchaToken on signup + login. Enforcement is
+   * switched on in the Supabase Auth settings AFTER this file is live;
+   * until then the token is sent but not required, so deploying this
+   * file first cannot lock anyone out. */
+  var CF_TURNSTILE_SITE_KEY = '0x4AAAAAAGX2jRW8jrZ7VpaO';
+  var cfTsWidgets = {};
+  var cfTsReady = false;
+
+  function cfTsRender() {
+    if (cfTsReady || !window.turnstile) return;
+    var done = false;
+    ['login', 'create'].forEach(function (mode) {
+      var pane = document.querySelector('[data-account-pane="' + mode + '"]');
+      if (!pane) return;
+      var btn = pane.querySelector('[data-account-demo]');
+      if (!btn) return;
+      var holder = document.createElement('div');
+      holder.style.margin = '12px 0';
+      btn.parentNode.insertBefore(holder, btn);
+      try {
+        cfTsWidgets[mode] = window.turnstile.render(holder, { sitekey: CF_TURNSTILE_SITE_KEY });
+        done = true;
+      } catch (e) {}
+    });
+    if (done) cfTsReady = true;
+  }
+
+  function cfTsToken(mode) {
+    if (!window.turnstile || !cfTsReady) return '';
+    var id = cfTsWidgets[mode];
+    if (id == null) return '';
+    try { return window.turnstile.getResponse(id) || ''; } catch (e) { return ''; }
+  }
+
+  function cfTsReset(mode) {
+    if (!window.turnstile) return;
+    var id = cfTsWidgets[mode];
+    if (id == null) return;
+    try { window.turnstile.reset(id); } catch (e) {}
+  }
+
+  (function cfTsLoad() {
+    var s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true;
+    s.defer = true;
+    s.onload = cfTsRender;
+    document.head.appendChild(s);
+    document.addEventListener('DOMContentLoaded', cfTsRender);
+  })();
+
   function notice(msg) {
     var n = document.getElementById('accountNotice');
     if (n) n.textContent = msg;
@@ -116,6 +169,11 @@
 
     (async function () {
       try {
+        var tsToken = cfTsToken(mode);
+        if (window.turnstile && cfTsReady && !tsToken) {
+          notice('Please complete the quick security check in this box, then try again.');
+          return;
+        }
         if (mode === 'create') {
           var name = document.getElementById('createName').value.trim();
           var email = document.getElementById('createEmail').value.trim();
@@ -127,8 +185,9 @@
           var res = await client.auth.signUp({
             email: email,
             password: pw,
-            options: { emailRedirectTo: 'https://martinem4444-create.github.io/classiflip-prototype/', data: { display_name: name, role: roleSel ? roleSel.value : 'private' } }
+            options: { emailRedirectTo: 'https://martinem4444-create.github.io/classiflip-prototype/', captchaToken: tsToken || undefined, data: { display_name: name, role: roleSel ? roleSel.value : 'private' } }
           });
+          cfTsReset(mode);
           if (res.error) throw res.error;
           if (res.data && res.data.session) {
             await afterSignIn(res.data.session.user);
@@ -141,7 +200,8 @@
           var le = document.getElementById('loginEmail').value.trim();
           var lp = document.getElementById('loginPassword').value;
           if (!le || !lp) { notice('Enter your email and password.'); return; }
-          var r2 = await client.auth.signInWithPassword({ email: le, password: lp });
+          var r2 = await client.auth.signInWithPassword({ email: le, password: lp, options: { captchaToken: tsToken || undefined } });
+          cfTsReset(mode);
           if (r2.error) throw r2.error;
           if (r2.data && r2.data.session) await afterSignIn(r2.data.session.user);
         }
@@ -153,6 +213,7 @@
         if (pending) { closeModals(); openMessageThread(pending); }
         else { closeBox(); }
       } catch (err) {
+        cfTsReset(mode);
         notice(err && err.message ? err.message : 'Something went wrong. Please try again.');
       }
     })();

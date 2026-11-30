@@ -36,30 +36,28 @@
      boost Interac reserve lives in its own section below and writes
      to public.boosts, not public.orders. */
   var PACKAGES = {
-    'founding-dealer-single': ['Dealer Founding Single Ad', 24.50],
-    'founding-dealer-lot-pack': ['Dealer Founding Lot Pack', 74.50],
-    'founding-dealer-unlimited': ['Dealer Founding Unlimited', 124.50],
-    'founding-agent-single': ['Agent Founding Single Listing', 19.50],
-    'founding-agent-5-pack': ['Agent Founding 5-Pack', 64.50],
-    'founding-agent-unlimited': ['Agent Founding Unlimited', 99.50],
-    'founding-rentals-single': ['Rentals Founding Single Listing', 19.50],
-    'founding-rentals-unlimited': ['Rentals Founding Landlord Unlimited', 64.50],
-    'founding-services-single': ['Services Founding Solo Operator', 14.50],
-    'founding-services-unlimited': ['Services Founding Pro Unlimited', 49.50],
-    'founding-jobs-single': ['Jobs Founding Single Job Post', 24.50],
-    'founding-jobs-unlimited': ['Jobs Founding Employer Unlimited', 89.50],
-    'dealer-single': ['Dealer Single Ad', 49],
-    'dealer-lot-pack': ['Dealer Lot Pack', 149],
-    'dealer-unlimited': ['Dealer Unlimited', 249],
-    'agent-single': ['Agent Single Listing', 39],
-    'agent-5-pack': ['Agent 5-Pack', 129],
-    'agent-unlimited': ['Agent Unlimited', 199],
-    'rentals-single': ['Rentals Single Listing', 39],
-    'rentals-unlimited': ['Rentals Landlord Unlimited', 129],
-    'services-single': ['Services Solo Operator', 29],
-    'services-unlimited': ['Services Pro Unlimited', 99],
-    'jobs-single': ['Jobs Single Job Post', 49],
-    'jobs-unlimited': ['Jobs Employer Unlimited', 179]
+    'founding-dealer-single': ['Dealer Founding Single Ad', 5.00],
+    'founding-dealer-lot-pack': ['Dealer Founding Lot Pack', 25.00],
+    'founding-dealer-unlimited': ['Dealer Founding Unlimited', 50.00],
+    'founding-agent-single': ['Agent Founding Single Listing', 10.00],
+    'founding-agent-5-pack': ['Agent Founding 5-Pack', 25.00],
+    'founding-agent-unlimited': ['Agent Founding Unlimited', 45.00],
+    'founding-rentals-single': ['Rentals Founding Single Listing', 4.50],
+    'founding-rentals-unlimited': ['Rentals Founding Landlord Unlimited', 25.00],
+    'founding-services-single': ['Services Founding Solo Operator', 10.00],
+    'founding-jobs-single': ['Jobs Founding Single Job Post', 4.50],
+    'founding-jobs-unlimited': ['Jobs Founding Employer Unlimited', 25.00],
+    'dealer-single': ['Dealer Single Ad', 9.99],
+    'dealer-lot-pack': ['Dealer Lot Pack', 49.99],
+    'dealer-unlimited': ['Dealer Unlimited', 99.99],
+    'agent-single': ['Agent Single Listing', 19.99],
+    'agent-5-pack': ['Agent 5-Pack', 49.99],
+    'agent-unlimited': ['Agent Unlimited', 89.99],
+    'rentals-single': ['Rentals Single Listing', 8.99],
+    'rentals-unlimited': ['Rentals Landlord Unlimited', 49.99],
+    'services-single': ['Services Solo Operator', 19.99],
+    'jobs-single': ['Jobs Single Job Post', 8.99],
+    'jobs-unlimited': ['Jobs Employer Unlimited', 49.99]
   };
 
   /* Package-card button -> order-form option (the founding card has one
@@ -76,7 +74,6 @@
     'rentals-single': 'rentals-single',
     'rentals-unlimited': 'rentals-unlimited',
     'services-single': 'services-single',
-    'services-unlimited': 'services-unlimited',
     'jobs-single': 'jobs-single',
     'jobs-unlimited': 'jobs-unlimited'
   };
@@ -103,9 +100,9 @@
 
   function money(n) {
     try {
-      /* Whole dollars print as $29; founding halves print as $24.50. */
-      var frac = (Math.round(n * 100) % 100 === 0) ? 0 : 2;
-      return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: frac, maximumFractionDigits: 2 }).format(n);
+      /* Always two decimals (e.g. $9.99, $5.00) so the amount shown
+         here matches the founding/standard rates printed on the page. */
+      return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
     } catch (e) { return '$' + n; }
   }
 
@@ -136,7 +133,7 @@
     'founding-dealer-single': 'dealers', 'founding-dealer-lot-pack': 'dealers', 'founding-dealer-unlimited': 'dealers',
     'founding-agent-single': 'agents', 'founding-agent-5-pack': 'agents', 'founding-agent-unlimited': 'agents',
     'founding-rentals-single': 'rentals', 'founding-rentals-unlimited': 'rentals',
-    'founding-services-single': 'services', 'founding-services-unlimited': 'services',
+    'founding-services-single': 'services',
     'founding-jobs-single': 'jobs', 'founding-jobs-unlimited': 'jobs'
   };
 
@@ -497,9 +494,9 @@
    * code is a bonus, never a gate. Buttons whose href is still a
    * REPLACE_WITH placeholder are never intercepted, and neither is
    * the boost button (boosts are not orders — see cf-dashboard.js).
-   * Amounts below are the LIVE Stripe prices (Nov 21 pricing). The
-   * PACKAGES map above still carries the pre-revamp Interac amounts
-   * and is untouched. Labels are reused from PACKAGES on purpose:
+   * Amounts below are the LIVE Stripe prices (Nov 21 pricing), and
+   * the PACKAGES map above now matches them too (fixed Nov 30, 2026).
+   * Labels are reused from PACKAGES on purpose:
    * posting matches packages by label prefix (pkgFamilyOf /
    * pkgQuotaOf in cf-listings.js), so a card-bought order must carry
    * the same label as its Interac twin. */

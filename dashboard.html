@@ -106,7 +106,6 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Hel
 .mback{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(13,21,38,.62);backdrop-filter:blur(4px);display:none;z-index:60;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .mback.on{display:block}
 .mcard{background:#fff;border-radius:22px;padding:26px;max-width:min(520px,calc(100vw - 32px));width:100%;margin:5vh auto;position:relative;box-shadow:0 24px 70px rgba(0,0,0,.28)}
-#mEditor .mcard{max-width:min(720px,calc(100vw - 32px))}
 .mx{position:absolute;top:12px;right:16px;border:0;background:none;font-size:24px;cursor:pointer;color:var(--mu)}
 .mcard h3{margin:0 0 4px;font-size:20px;letter-spacing:-.3px}
 .mcard .sub{color:var(--mu);font-size:14px;margin:0 0 16px}
@@ -200,7 +199,6 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 .top .snav a:hover,.top nav a:hover{color:#fff}
 .top .snav a.act,.top nav a.act{color:#fff}
 </style>
-<style>/* CF mobile caret fix v1 (Nov 15, 2026): iOS Safari auto-zooms into any text field under 16px, which shifts the layout mid-tap and lands the caret offset from the finger. The dashboard form controls were styled 13-14px. Force every dashboard form control to 16px (same cure as the v12 chat-input fix). */ input,select,textarea{font-size:16px!important}</style>
 </head>
 <body>
 <div class="top">
@@ -216,7 +214,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 
 <div class="viewhead">
 <div><h1 id="dashTitle">My listings</h1><p id="dashSub">Loading…</p></div>
-<button class="btn pri" id="postBtn" onclick="if(window.CFDashboard&&window.CFDashboard.post){window.CFDashboard.post()}else{location.href='index.html?post=1'}">+ Post new ad</button>
+<button class="btn pri" id="postBtn" onclick="openEditor('New ad')">+ Post new ad</button>
 </div>
 
 <!-- stats: seller -->
@@ -353,22 +351,15 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="atabs">
 <button type="button" class="atab on" data-cf-atab="approvals">Approvals<span class="n" id="atabNApprovals" hidden></span></button>
 <button type="button" class="atab" data-cf-atab="users">Users<span class="n" id="atabNUsers" hidden></span></button>
-<button type="button" class="atab" data-cf-atab="jobs">Jobs<span class="n" id="atabNJobs" hidden></span></button>
 <button type="button" class="atab" data-cf-atab="orders">Orders<span class="n" id="atabNOrders" hidden></span></button>
-<button type="button" class="atab" data-cf-atab="revenue">Revenue</button>
 <button type="button" class="atab" data-cf-atab="boosts">Boosts<span class="n" id="atabNBoosts" hidden></span></button>
 <button type="button" class="atab" data-cf-atab="reports">Reports<span class="n" id="atabNReports" hidden></span></button>
-<button type="button" class="atab" data-cf-atab="allads">All Ads<span class="n" id="atabNAllAds" hidden></span></button>
+<button type="button" class="atab" data-cf-atab="allads">All Ads</button>
 <button type="button" class="atab" data-cf-atab="waitlist">Waitlist<span class="n" id="atabNWaitlist" hidden></span></button>
 </div>
 <div data-cf-apanel="approvals">
 <h3 style="margin:16px 0 8px">Ads awaiting approval</h3>
 <div id="adminAdsList"></div>
-</div>
-<div data-cf-apanel="jobs" hidden>
-<h3 style="margin:16px 0 8px">Job postings awaiting approval</h3>
-<p class="hint">Jobs posted before the paywall, or by employers whose package check fell back to the queue. Approve makes the job public for 30 days; Reject keeps it hidden and shows the employer your reason in their dashboard.</p>
-<div id="adminJobsList"></div>
 </div>
 <div data-cf-apanel="users" hidden>
 <h3 style="margin:16px 0 8px">Users</h3>
@@ -380,11 +371,6 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div id="adminOrdersList"></div>
 <h3 style="margin:16px 0 8px">Expiring within 3 days</h3>
 <div id="adminExpiringList"></div>
-</div>
-<div data-cf-apanel="revenue" hidden>
-<h3 style="margin:16px 0 8px">Revenue — packages &amp; boosts</h3>
-<p class="hint">Running totals from your real orders and boosts. Revenue counts sales that were activated (paid); pending reserves show separately as pipeline.</p>
-<div id="adminRevenueBox"><div class="notice">Loading revenue…</div></div>
 </div>
 <div data-cf-apanel="boosts" hidden>
 <h3 style="margin:16px 0 8px">Boosts awaiting activation</h3>
@@ -446,6 +432,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="pricerow"><div><div class="pr">$2.99</div><div class="per">one-time · 7 days</div></div><div class="pill boost">No subscription</div></div>
 <button class="btn pri" style="width:100%" id="boostFakePay" onclick="boostPay()">Pay $2.99 &amp; boost</button>
 <button class="btn pri" style="width:100%;display:none" id="boostRealPay">Reserve with Interac e-Transfer · $2.99</button>
+<button class="btn pri" style="width:100%;display:none;margin-top:10px" id="boostCardPay">Pay by card · $2.99</button>
 <p class="sub" style="text-align:center;margin:12px 0 0" id="boostPayNote">Secure checkout · Interac, Visa, Mastercard</p>
 <div id="boostRealError" class="notice hidden"></div>
 </div>
@@ -715,8 +702,7 @@ openM('mAdPrev');
 <script src="cf-account.js"></script>
 <script src="cf-pweye.js"></script>
 <script src="cf-messages.js"></script>
-<script src="cf-auto-moderate.js"></script>
-<script src="cf-dashboard.js?v=14"></script>
+<script src="cf-dashboard.js"></script>
 <script src="cf-jobs-inbox.js"></script>
 </body>
 </html>

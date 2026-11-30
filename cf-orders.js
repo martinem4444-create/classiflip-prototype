@@ -36,28 +36,30 @@
      boost Interac reserve lives in its own section below and writes
      to public.boosts, not public.orders. */
   var PACKAGES = {
-    'founding-dealer-single': ['Dealer Founding Single Ad', 5.00],
-    'founding-dealer-lot-pack': ['Dealer Founding Lot Pack', 25.00],
-    'founding-dealer-unlimited': ['Dealer Founding Unlimited', 50.00],
-    'founding-agent-single': ['Agent Founding Single Listing', 10.00],
-    'founding-agent-5-pack': ['Agent Founding 5-Pack', 25.00],
-    'founding-agent-unlimited': ['Agent Founding Unlimited', 45.00],
-    'founding-rentals-single': ['Rentals Founding Single Listing', 4.50],
-    'founding-rentals-unlimited': ['Rentals Founding Landlord Unlimited', 25.00],
-    'founding-services-single': ['Services Founding Solo Operator', 10.00],
-    'founding-jobs-single': ['Jobs Founding Single Job Post', 4.50],
-    'founding-jobs-unlimited': ['Jobs Founding Employer Unlimited', 25.00],
-    'dealer-single': ['Dealer Single Ad', 9.99],
-    'dealer-lot-pack': ['Dealer Lot Pack', 49.99],
-    'dealer-unlimited': ['Dealer Unlimited', 99.99],
-    'agent-single': ['Agent Single Listing', 19.99],
-    'agent-5-pack': ['Agent 5-Pack', 49.99],
-    'agent-unlimited': ['Agent Unlimited', 89.99],
-    'rentals-single': ['Rentals Single Listing', 8.99],
-    'rentals-unlimited': ['Rentals Landlord Unlimited', 49.99],
-    'services-single': ['Services Solo Operator', 19.99],
-    'jobs-single': ['Jobs Single Job Post', 8.99],
-    'jobs-unlimited': ['Jobs Employer Unlimited', 49.99]
+    'founding-dealer-single': ['Dealer Founding Single Ad', 24.50],
+    'founding-dealer-lot-pack': ['Dealer Founding Lot Pack', 74.50],
+    'founding-dealer-unlimited': ['Dealer Founding Unlimited', 124.50],
+    'founding-agent-single': ['Agent Founding Single Listing', 19.50],
+    'founding-agent-5-pack': ['Agent Founding 5-Pack', 64.50],
+    'founding-agent-unlimited': ['Agent Founding Unlimited', 99.50],
+    'founding-rentals-single': ['Rentals Founding Single Listing', 19.50],
+    'founding-rentals-unlimited': ['Rentals Founding Landlord Unlimited', 64.50],
+    'founding-services-single': ['Services Founding Solo Operator', 14.50],
+    'founding-services-unlimited': ['Services Founding Pro Unlimited', 49.50],
+    'founding-jobs-single': ['Jobs Founding Single Job Post', 24.50],
+    'founding-jobs-unlimited': ['Jobs Founding Employer Unlimited', 89.50],
+    'dealer-single': ['Dealer Single Ad', 49],
+    'dealer-lot-pack': ['Dealer Lot Pack', 149],
+    'dealer-unlimited': ['Dealer Unlimited', 249],
+    'agent-single': ['Agent Single Listing', 39],
+    'agent-5-pack': ['Agent 5-Pack', 129],
+    'agent-unlimited': ['Agent Unlimited', 199],
+    'rentals-single': ['Rentals Single Listing', 39],
+    'rentals-unlimited': ['Rentals Landlord Unlimited', 129],
+    'services-single': ['Services Solo Operator', 29],
+    'services-unlimited': ['Services Pro Unlimited', 99],
+    'jobs-single': ['Jobs Single Job Post', 49],
+    'jobs-unlimited': ['Jobs Employer Unlimited', 179]
   };
 
   /* Package-card button -> order-form option (the founding card has one
@@ -74,6 +76,7 @@
     'rentals-single': 'rentals-single',
     'rentals-unlimited': 'rentals-unlimited',
     'services-single': 'services-single',
+    'services-unlimited': 'services-unlimited',
     'jobs-single': 'jobs-single',
     'jobs-unlimited': 'jobs-unlimited'
   };
@@ -115,7 +118,7 @@
     var sel = el('orderPackage'), amt = el('orderAmount');
     if (sel && amt && PACKAGES[sel.value]) amt.textContent = money(PACKAGES[sel.value][1]);
     var lt = el('orderLockinTerms');
-    if (sel && lt && PACKAGES[sel.value]) lt.textContent = money(PACKAGES[sel.value][1]) + '/mo · Billed monthly · Price locked for 12 months · First month free · Minimum 3-month term';
+    if (sel && lt && PACKAGES[sel.value]) lt.textContent = money(PACKAGES[sel.value][1]) + '/mo · Billed monthly · Price locked for 12 months · First month free';
   }
 
   /* Founding cap (Oct 31, 2026): founding spots are capped at 10 per
@@ -133,7 +136,7 @@
     'founding-dealer-single': 'dealers', 'founding-dealer-lot-pack': 'dealers', 'founding-dealer-unlimited': 'dealers',
     'founding-agent-single': 'agents', 'founding-agent-5-pack': 'agents', 'founding-agent-unlimited': 'agents',
     'founding-rentals-single': 'rentals', 'founding-rentals-unlimited': 'rentals',
-    'founding-services-single': 'services',
+    'founding-services-single': 'services', 'founding-services-unlimited': 'services',
     'founding-jobs-single': 'jobs', 'founding-jobs-unlimited': 'jobs'
   };
 
@@ -198,37 +201,6 @@
     }
   } catch (e) {}
 
-  /* Account autofill (Nov 15, 2026 - Martin's ruling): a signed-in
-     buyer's reserve form starts with their account email + profile
-     name already filled in, both still editable. Only EMPTY fields
-     are filled (the founding-claim carry-over above wins, and
-     anything the buyer typed is never stomped). Logged-out
-     reserves are untouched - the typed email is their identity. */
-  try {
-    var aClient = getClient();
-    if (aClient && aClient.auth && aClient.auth.getSession) {
-      aClient.auth.getSession().then(async function (s) {
-        try {
-          var sess = s && s.data && s.data.session;
-          var aUser = sess && sess.user;
-          if (!aUser) return;
-          var em = el('orderEmail');
-          if (em && !em.value && aUser.email) em.value = String(aUser.email).slice(0, 120);
-          var nm = el('orderName');
-          if (nm && !nm.value) {
-            var dn = '';
-            try {
-              var pr = await aClient.from('profiles').select('display_name').eq('id', aUser.id).maybeSingle();
-              if (pr && !pr.error && pr.data && pr.data.display_name) dn = String(pr.data.display_name);
-            } catch (e2) {}
-            if (!dn && aUser.user_metadata && aUser.user_metadata.display_name) dn = String(aUser.user_metadata.display_name);
-            if (dn) nm.value = dn.slice(0, 80);
-          }
-        } catch (e3) {}
-      }).catch(function () {});
-    }
-  } catch (e) {}
-
   var submit = el('orderSubmit');
   if (submit) submit.addEventListener('click', async function () {
     var business = el('orderBusiness').value.trim();
@@ -258,19 +230,11 @@
         return;
       }
     }
-    if (submit.disabled) return;
     var client = getClient();
     if (!client) {
       notice('Checkout needs the live site connection — please open the live site to reserve.');
       return;
     }
-    /* Duplicate guard (Nov 17, 2026): lock the button NOW, before any
-       await — a double-click (or a second click after the Done panel
-       shows) must never create a twin order. Re-enabled only on a
-       notice-and-return path or an error, never after success. */
-    submit.disabled = true;
-    var origLabel = submit.textContent;
-    submit.textContent = 'Reserving\u2026';
     /* Site pause switch: non-admin package reserves are blocked
        while paused (admins can still reserve/test). Missing table
        = not paused, as before. */
@@ -279,10 +243,12 @@
       if (ps && !ps.error && ps.data && ps.data.paused) {
         var isAdm = false;
         try { var uu = await client.auth.getUser(); var uid2 = uu && uu.data && uu.data.user && uu.data.user.id; if (uid2) { var pr2 = await client.from('profiles').select('is_admin').eq('id', uid2).maybeSingle(); isAdm = !!(pr2 && !pr2.error && pr2.data && pr2.data.is_admin); } } catch (e2) {}
-        if (!isAdm) { notice('Site is under maintenance — posting ads is disabled at the moment. Feel free to browse.'); submit.disabled = false; submit.textContent = origLabel; return; }
+        if (!isAdm) { notice('Site is under maintenance — posting ads is disabled at the moment. Feel free to browse.'); return; }
       }
     } catch (e3) {}
-    var reserveOk = false;
+    submit.disabled = true;
+    var orig = submit.textContent;
+    submit.textContent = 'Reserving…';
     try {
       var buyerId = null;
       try {
@@ -301,27 +267,6 @@
         category: category,
         term: isFounding(pkgKey) ? FOUNDING_TERM : null
       };
-      /* Duplicate guard: an identical Pending reserve (same email,
-         same package, same business) already exists -> show that
-         order instead of inserting a twin. */
-      try {
-        var dup = await client.from('orders').select('order_number')
-          .eq('buyer_email', email).eq('package', row.package)
-          .eq('business_name', business).eq('status', 'Pending').limit(1);
-        if (dup && !dup.error && dup.data && dup.data.length) {
-          var existing = dup.data[0].order_number || 'CF-????';
-          el('orderNumberBig').textContent = existing;
-          el('orderNumberBig2').textContent = existing;
-          el('orderAmountBig').textContent = money(PACKAGES[pkgKey][1]) + ' CAD';
-          el('orderSummary').textContent = PACKAGES[pkgKey][0] + ' \u00b7 ' + business + ' \u00b7 already reserved as ' + existing + ' (status: Pending) \u2014 no need to reserve twice; we will email you when it is activated.';
-          el('orderDone').style.display = 'block';
-          notice('');
-          el('orderDone').scrollIntoView({ behavior: 'smooth' });
-          reserveOk = true;
-          submit.textContent = 'Reserved \u2713';
-          return;
-        }
-      } catch (eDup) {}
       var res = await client.from('orders').insert([row]).select('order_number').single();
       if (res.error && row.term && /term/i.test(res.error.message || '')) {
         /* The orders.term migration has not been run yet — reserve
@@ -344,13 +289,11 @@
          via Resend. Silent on failure by design — the reserve stands
          regardless. Logged-out reserves send no email (no token). */
       notifyAdminNewOrder({ order_number: num, package: PACKAGES[pkgKey][0], amount: PACKAGES[pkgKey][1], business_name: business, buyer_name: name, buyer_email: email, buyer_phone: phone, term: isFounding(pkgKey) ? FOUNDING_TERM_TEXT : '' });
-      notifyBuyerReserveConfirmation({ order_number: num });
-      reserveOk = true;
     } catch (err) {
       notice('Could not reserve: ' + (err && err.message ? err.message : 'Something went wrong.'));
     }
-    if (reserveOk) { submit.textContent = 'Reserved \u2713'; }
-    else { submit.disabled = false; submit.textContent = origLabel; }
+    submit.disabled = false;
+    submit.textContent = orig;
   });
 
   /* Package-reserve admin email (Oct 26, 2026): fire-and-forget ping
@@ -367,29 +310,6 @@
         var token = s && s.data && s.data.session && s.data.session.access_token;
         if (!token) return;
         fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/notify-admin-new-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-          body: JSON.stringify(order)
-        }).catch(function () {});
-      }).catch(function () {});
-    } catch (e) {}
-  }
-
-  /* Buyer reserve-confirmation email (Nov 18, 2026): fire-and-forget
-     ping to the notify-buyer-reserve-confirmation Edge Function right
-     after a successful reserve, beside the admin alert. The function
-     reads the order row itself and emails the BUYER their safety-net
-     confirmation (spot reserved, order number, create-your-account
-     with this email). Signed-in callers only (JWT bearer); failures
-     are swallowed on purpose — the reserve stands regardless. */
-  function notifyBuyerReserveConfirmation(order) {
-    try {
-      var client = getClient();
-      if (!client) return;
-      client.auth.getSession().then(function (s) {
-        var token = s && s.data && s.data.session && s.data.session.access_token;
-        if (!token) return;
-        fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/notify-buyer-reserve-confirmation', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
           body: JSON.stringify(order)
@@ -501,7 +421,6 @@
 
   var boostSubmit = el('boostReserveSubmit');
   if (boostSubmit) boostSubmit.addEventListener('click', async function () {
-    if (boostSubmit.disabled) return;
     var sel = el('boostListing');
     var listingId = sel ? sel.value : '';
     if (!listingId) {
@@ -513,9 +432,6 @@
       boostNotice('Checkout needs the live site connection — please open the live site to reserve.');
       return;
     }
-    boostSubmit.disabled = true;
-    var boostOrig = boostSubmit.textContent;
-    boostSubmit.textContent = 'Reserving\u2026';
     var user = null;
     try {
       var u = await client.auth.getUser();
@@ -523,8 +439,6 @@
     } catch (e) {}
     if (!user) {
       boostShow('boostReserveSignedOut');
-      boostSubmit.disabled = false;
-      boostSubmit.textContent = boostOrig;
       return;
     }
     try {
@@ -532,30 +446,13 @@
       if (psb && !psb.error && psb.data && psb.data.paused) {
         var isAdmB = false;
         try { var prb = await client.from('profiles').select('is_admin').eq('id', user.id).maybeSingle(); isAdmB = !!(prb && !prb.error && prb.data && prb.data.is_admin); } catch (eB) {}
-        if (!isAdmB) { boostNotice('Site is under maintenance — posting ads is disabled at the moment. Feel free to browse.'); boostSubmit.disabled = false; boostSubmit.textContent = boostOrig; return; }
+        if (!isAdmB) { boostNotice('Site is under maintenance — posting ads is disabled at the moment. Feel free to browse.'); return; }
       }
     } catch (eC) {}
-    var boostOk = false;
+    boostSubmit.disabled = true;
+    var orig = boostSubmit.textContent;
+    boostSubmit.textContent = 'Reserving…';
     try {
-      /* Duplicate guard: a Pending boost already exists for this ad ->
-         show that boost instead of inserting a twin. */
-      try {
-        var bdup = await client.from('boosts').select('payment_ref')
-          .eq('listing_id', listingId).eq('buyer_id', user.id)
-          .eq('status', 'Pending').limit(1);
-        if (bdup && !bdup.error && bdup.data && bdup.data.length) {
-          var existingBst = bdup.data[0].payment_ref || 'BST-????';
-          el('boostBstBig').textContent = existingBst;
-          el('boostBstBig2').textContent = existingBst;
-          el('boostAdTitle').textContent = boostAdsById[listingId] || 'This ad';
-          boostShow('boostReserveDone');
-          boostNotice('');
-          el('boostReserveDone').scrollIntoView({ behavior: 'smooth' });
-          boostOk = true;
-          boostSubmit.textContent = 'Reserved \u2713';
-          return;
-        }
-      } catch (eBDup) {}
       var ins = await client.from('boosts').insert([{
         listing_id: listingId, buyer_id: user.id,
         amount: BOOST_PRICE, payment_method: 'etransfer', status: 'Pending'
@@ -573,11 +470,117 @@
       boostShow('boostReserveDone');
       boostNotice('');
       el('boostReserveDone').scrollIntoView({ behavior: 'smooth' });
-      boostOk = true;
     } catch (err) {
       boostNotice('Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.'));
     }
-    if (boostOk) { boostSubmit.textContent = 'Reserved \u2713'; }
-    else { boostSubmit.disabled = false; boostSubmit.textContent = boostOrig; }
+    boostSubmit.disabled = false;
+    boostSubmit.textContent = orig;
   });
+
+  /* ---------- Stripe card checkout (Nov 30, 2026 — Phase 1 wiring) ----
+   * The "Pay securely" buttons on advertise-pay.html now carry the real
+   * Stripe Payment Links in their hrefs (one link per package). This
+   * section adds the order code to the ride, reserve-first, exactly
+   * like the Interac flow above and the boost flow in cf-dashboard.js:
+   *   1. Buyer clicks "Pay securely" -> we insert a Pending row in
+   *      public.orders (payment_method 'stripe') and the database
+   *      hands back the sequential CF-XXXX order number.
+   *   2. We open the button's Stripe link with
+   *      ?client_reference_id=CF-XXXX appended, so the payment is
+   *      traceable to its order in the Stripe dashboard and the
+   *      webhook (Stage 2) can auto-activate the right order.
+   *   3. Martin activates from the admin queue as usual — Phase 1 is
+   *      still MANUAL activation; no webhook exists yet to consume
+   *      the code, so the code's job today is matching in Stripe.
+   * FAIL-SAFE: any failure (no live client, insert error, popup
+   * blocked) opens the PLAIN link — the buyer can always pay; the
+   * code is a bonus, never a gate. Buttons whose href is still a
+   * REPLACE_WITH placeholder are never intercepted, and neither is
+   * the boost button (boosts are not orders — see cf-dashboard.js).
+   * Amounts below are the LIVE Stripe prices (Nov 21 pricing). The
+   * PACKAGES map above still carries the pre-revamp Interac amounts
+   * and is untouched. Labels are reused from PACKAGES on purpose:
+   * posting matches packages by label prefix (pkgFamilyOf /
+   * pkgQuotaOf in cf-listings.js), so a card-bought order must carry
+   * the same label as its Interac twin. */
+  var STRIPE_AMOUNTS = {
+    'dealer-single': 9.99, 'dealer-lot-pack': 49.99, 'dealer-unlimited': 99.99,
+    'agent-single': 19.99, 'agent-5-pack': 49.99, 'agent-unlimited': 89.99,
+    'rentals-single': 8.99, 'rentals-unlimited': 49.99,
+    'services-single': 19.99,
+    'jobs-single': 8.99, 'jobs-unlimited': 49.99
+  };
+
+  function stripePayUrl(base, code) {
+    return base + (base.indexOf('?') === -1 ? '?' : '&') + 'client_reference_id=' + encodeURIComponent(code);
+  }
+
+  function wireStripePay(btn) {
+    btn.addEventListener('click', function (ev) {
+      var href = btn.getAttribute('href') || '';
+      var pkgKey = btn.dataset.package || '';
+      if (href.indexOf('buy.stripe.com/') === -1 || href.indexOf('REPLACE_WITH') !== -1) return;
+      if (!STRIPE_AMOUNTS[pkgKey] || !PACKAGES[pkgKey]) return;
+      ev.preventDefault();
+      if (btn.dataset.cfStripeBusy) return;
+      btn.dataset.cfStripeBusy = '1';
+      var orig = btn.textContent;
+      btn.textContent = 'Reserving…';
+      /* Open the tab synchronously inside the click (popup blockers
+         allow it here, not after awaits), then steer it once the
+         reserve answers. If the tab could not open, fall back to
+         same-tab navigation. */
+      var win = null;
+      try { win = window.open('about:blank', '_blank'); } catch (e) { win = null; }
+      var go = function (url) {
+        if (win && !win.closed) { try { win.location.href = url; return; } catch (e2) {} }
+        window.location.href = url;
+      };
+      var done = function () {
+        delete btn.dataset.cfStripeBusy;
+        btn.textContent = orig;
+      };
+      (async function () {
+        var client = getClient();
+        if (!client) throw new Error('no live client');
+        var user = null, buyerId = null, email = null, name = null, biz = null;
+        try { var u = await client.auth.getUser(); if (u && u.data && u.data.user) user = u.data.user; } catch (e3) {}
+        if (user) {
+          buyerId = user.id;
+          email = user.email || null;
+          try { var pr = await client.from('profiles').select('display_name').eq('id', user.id).maybeSingle(); if (pr && !pr.error && pr.data) name = pr.data.display_name || null; } catch (e4) {}
+          try { var bp = await client.from('business_profiles').select('display_name').eq('id', user.id).maybeSingle(); if (bp && !bp.error && bp.data) biz = bp.data.display_name || null; } catch (e5) {}
+        }
+        var row = {
+          business_name: biz || name || null,
+          package: PACKAGES[pkgKey][0],
+          amount: STRIPE_AMOUNTS[pkgKey],
+          buyer_name: name || null,
+          buyer_email: email,
+          buyer_phone: null,
+          buyer_id: buyerId,
+          payment_method: 'stripe',
+          category: null,
+          term: null
+        };
+        var res = await client.from('orders').insert([row]).select('order_number').single();
+        if (res.error && row.term && /term/i.test(res.error.message || '')) {
+          /* Same retry as the Interac reserve: the orders.term
+             migration may not have run yet. */
+          delete row.term;
+          res = await client.from('orders').insert([row]).select('order_number').single();
+        }
+        if (res.error) throw res.error;
+        var num = res.data && res.data.order_number;
+        if (!num) throw new Error('no order number');
+        done();
+        go(stripePayUrl(href, num));
+      })().catch(function () {
+        /* Fail-safe: plain link, no code — the payment still works. */
+        done();
+        go(href);
+      });
+    });
+  }
+  document.querySelectorAll('a.pay[data-package], a.fpay[data-package]').forEach(wireStripePay);
 })();

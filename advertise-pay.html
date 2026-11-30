@@ -28,8 +28,6 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Hel
 .sect>h2{font-size:22px;margin:0 0 4px;color:var(--navy)}
 .sect>p{margin:0 0 18px;color:var(--mu);font-size:14.5px}
 .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
-.plans.solo{grid-template-columns:minmax(240px,360px);justify-content:center}
-.plans.solo .plan a.pay{align-self:center;width:78%;margin-left:auto;margin-right:auto;padding-top:9px;padding-bottom:9px;font-size:13.5px}
 .plan{background:linear-gradient(160deg,#1E3A6E,#16294E);border:1px solid #2C4A80;border-radius:18px;padding:22px;color:#fff;position:relative;display:flex;flex-direction:column;gap:6px}
 .plan.hl{border:2px solid var(--orange)}
 .plan .chip{position:absolute;top:-12px;left:18px;background:var(--orange);color:#fff;font-size:11px;font-weight:800;letter-spacing:1px;padding:4px 12px;border-radius:999px}
@@ -109,11 +107,11 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <b class="t">FOUNDING ADVERTISERS — only 10 spots per category</b>
 <ul>
 <li><b>50% off</b> launch rates, locked in for 12 months</li>
-<li>Founding rate: <b>half the standard price</b> in every category — e.g. Dealer Unlimited <b>$50</b> · Agent Unlimited <b>$45</b> · Services Solo <b>$10</b></li>
+<li>Founding rate: <b>half the standard price</b> in every category — e.g. Dealer Unlimited <b>$124.50</b> · Agent Unlimited <b>$99.50</b> · Services Solo <b>$14.50</b></li>
 <li><b>Founding Member option:</b> billed monthly · price locked for 12 months · first month FREE</li>
 <li>When a category's 10 spots are gone, its standard rates below apply</li>
 </ul>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
+<!-- Founding Stripe links not built yet (blocked on the month-13 handoff decision) — leave placeholder until they exist -->
 <a class="fpay" data-package="founding-advertiser" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely — claim founding rate</a>
 <a class="orderlink" data-order-package="founding-advertiser" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a>
 </div>
@@ -125,17 +123,14 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <h2>Car dealers</h2>
 <p>Your lot, in front of local buyers — for less than half of AutoTrader's cheapest tier.</p>
 <div class="plans">
-<div class="plan"><div class="price">$9.99 <small>/ mo</small></div><div class="nm">Single Ad</div><div class="ds">One vehicle live at a time — sell it, post the next, all month long. Full photo gallery and your contact details on every view. Manage it any time from your advertiser dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="dealer-single" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan"><div class="price">$49 <small>/ 30 days</small></div><div class="nm">Single Ad</div><div class="ds">One vehicle, live for 30 days with a full photo gallery and your contact details on every view. Manage it any time from your advertiser dashboard.</div>
+<a class="pay" data-package="dealer-single" href="https://buy.stripe.com/aFaeV6e1O63Ebvl1MW7wA02">Pay securely</a>
 <a class="orderlink" data-order-package="dealer-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
-<div class="plan"><div class="price">$49.99 <small>/ mo</small></div><div class="nm">Lot Pack</div><div class="ds">Twenty-five vehicle listings for the price of five, live for one month. Built for a full lot, managed from one dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="dealer-lot-pack" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan"><div class="price">$149 <small>/ 30 days</small></div><div class="nm">Lot Pack</div><div class="ds">Twenty-five vehicle listings for the price of three, live for 30 days. Built for a full lot, managed from one dashboard.</div>
+<a class="pay" data-package="dealer-lot-pack" href="https://buy.stripe.com/28E28k7Dqcs20QHcrA7wA03">Pay securely</a>
 <a class="orderlink" data-order-package="dealer-lot-pack" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
-<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$99.99 <small>/ mo</small></div><div class="nm">Dealer Unlimited</div><div class="ds">Your entire inventory, all month. Add and swap vehicles any time — AutoTrader charges $450–$2,000+ for this.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="dealer-unlimited" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$249 <small>/ mo</small></div><div class="nm">Dealer Unlimited</div><div class="ds">Your entire inventory, all month. Add and swap vehicles any time — AutoTrader charges $450–$2,000+ for this.</div>
+<a class="pay" data-package="dealer-unlimited" href="https://buy.stripe.com/cNifZa9LygIi1UL77g7wA00">Pay securely</a>
 <a class="orderlink" data-order-package="dealer-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
 </div>
 </div>
@@ -144,17 +139,14 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <h2>Real estate agents</h2>
 <p>Homes, condos and townhomes for sale. Every eyeball local.</p>
 <div class="plans">
-<div class="plan"><div class="price">$19.99 <small>/ mo</small></div><div class="nm">Single Listing</div><div class="ds">One property live at a time — sell it, list the next, all month long, with a full photo gallery. Manage it any time from your advertiser dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="agent-single" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan"><div class="price">$39 <small>/ 30 days</small></div><div class="nm">Single Listing</div><div class="ds">One property, live for 30 days with a full photo gallery. Manage it any time from your advertiser dashboard.</div>
+<a class="pay" data-package="agent-single" href="https://buy.stripe.com/3cI5kwcXK1No2YP1MW7wA04">Pay securely</a>
 <a class="orderlink" data-order-package="agent-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
-<div class="plan"><div class="price">$49.99 <small>/ mo</small></div><div class="nm">5-Pack</div><div class="ds">Five listings for less than the price of three, live for one month. Great for active agents with a steady book.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="agent-5-pack" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan"><div class="price">$129 <small>/ 30 days</small></div><div class="nm">5-Pack</div><div class="ds">Five listings for the price of three, live for 30 days. Great for active agents with a steady book.</div>
+<a class="pay" data-package="agent-5-pack" href="https://buy.stripe.com/28E3co9LybnYczp9fo7wA06">Pay securely</a>
 <a class="orderlink" data-order-package="agent-5-pack" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
-<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$89.99 <small>/ mo</small></div><div class="nm">Agent Unlimited</div><div class="ds">Unlimited listings, all month. Post every new listing the day you sign it, all from one dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="agent-unlimited" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$199 <small>/ mo</small></div><div class="nm">Agent Unlimited</div><div class="ds">Unlimited listings, all month. Post every new listing the day you sign it, all from one dashboard.</div>
+<a class="pay" data-package="agent-unlimited" href="https://buy.stripe.com/aFa8wI2j61No1UL0IS7wA07">Pay securely</a>
 <a class="orderlink" data-order-package="agent-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
 </div>
 </div>
@@ -163,13 +155,11 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <h2>Rentals — for landlords</h2>
 <p>Fill vacancies with local renters — no per-lead fees, ever.</p>
 <div class="plans">
-<div class="plan"><div class="price">$8.99 <small>/ mo</small></div><div class="nm">Single Rental Listing</div><div class="ds">One rental live at a time — rent it, list the next, all month long, with full photo gallery. Manage it any time from your advertiser dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="rentals-single" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan"><div class="price">$39 <small>/ 30 days</small></div><div class="nm">Single Rental Listing</div><div class="ds">One property, live for 30 days with full photo gallery. Manage it any time from your advertiser dashboard.</div>
+<a class="pay" data-package="rentals-single" href="https://buy.stripe.com/8x214g8HueAa8j92R07wA0b">Pay securely</a>
 <a class="orderlink" data-order-package="rentals-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
-<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$49.99 <small>/ mo</small></div><div class="nm">Landlord Unlimited</div><div class="ds">Every unit you manage, all month long. One simple price, managed from one dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="rentals-unlimited" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$129 <small>/ mo</small></div><div class="nm">Landlord Unlimited</div><div class="ds">Every unit you manage, all month long. One simple price, managed from one dashboard.</div>
+<a class="pay" data-package="rentals-unlimited" href="https://buy.stripe.com/3cIaEQ8Hu0JkfLB3V47wA0c">Pay securely</a>
 <a class="orderlink" data-order-package="rentals-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
 </div>
 </div>
@@ -177,11 +167,14 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="sect">
 <h2>Local services</h2>
 <p>Plumbers, electricians, cleaners, barbers, salons — get found by neighbours.</p>
-<div class="plans solo">
-<div class="plan hl"><div class="price">$19.99 <small>/ mo</small></div><div class="nm">Solo Operator</div><div class="ds">Your trade, one listing, live for one month in front of customers near you — built for one-person operations. Manage it any time from your advertiser dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="services-single" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plans">
+<div class="plan"><div class="price">$29 <small>/ 30 days</small></div><div class="nm">Solo Operator</div><div class="ds">Your trade, one listing, live for 30 days in front of customers near you — built for one-person operations. Manage it any time from your advertiser dashboard.</div>
+<a class="pay" data-package="services-single" href="https://buy.stripe.com/4gMcMY7DqgIi0QH0IS7wA08">Pay securely</a>
 <a class="orderlink" data-order-package="services-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+<div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$99 <small>/ mo</small></div><div class="nm">Pro Unlimited</div><div class="ds">Every service you offer, all month. One simple price, managed from one dashboard.</div>
+<!-- Services Pro Unlimited tier dropped Nov 25, 2026 — no Stripe link exists for this button -->
+<a class="pay" data-package="services-unlimited" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<a class="orderlink" data-order-package="services-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
 </div>
 </div>
 
@@ -189,13 +182,11 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <h2>Jobs — for employers</h2>
 <p>Reach local talent without the big job-board markup.</p>
 <div class="plans">
-<div class="plan"><div class="price">$8.99 <small>/ mo</small></div><div class="nm">Single Job Post</div><div class="ds">One opening live at a time — fill it, post the next, all month long. Half the single-post price of the big boards, managed from your dashboard.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="jobs-single" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan"><div class="price">$49 <small>/ 30 days</small></div><div class="nm">Single Job Post</div><div class="ds">One opening, live for 30 days. Half the single-post price of the big boards, managed from your dashboard.</div>
+<a class="pay" data-package="jobs-single" href="https://buy.stripe.com/00wcMYf5S63EgPF77g7wA09">Pay securely</a>
 <a class="orderlink" data-order-package="jobs-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
-<div class="plan hl"><span class="chip">BEST FOR FREQUENT HIRING</span><div class="price">$49.99 <small>/ mo</small></div><div class="nm">Employer Unlimited</div><div class="ds">Post as many openings as you need, all month. One simple price for your whole hiring pipeline.</div>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="jobs-unlimited" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a>
+<div class="plan hl"><span class="chip">BEST FOR FREQUENT HIRING</span><div class="price">$179 <small>/ mo</small></div><div class="nm">Employer Unlimited</div><div class="ds">Post as many openings as you need, all month. One simple price for your whole hiring pipeline.</div>
+<a class="pay" data-package="jobs-unlimited" href="https://buy.stripe.com/9B67sE8Hu8bM6b11MW7wA0a">Pay securely</a>
 <a class="orderlink" data-order-package="jobs-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
 </div>
 </div>
@@ -205,8 +196,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <p>Extra visibility for any listing, whenever you need it.</p>
 <div class="boost">
 <div class="row"><div class="n">Listing Boost — 7 days<small>Pushes any ad to the top of its category, with a spot in the homepage boosted strip and rotation through the top carousel</small></div><span class="p">$2.99</span>
-<!-- TODO: replace with the real Stripe Payment Link for this package -->
-<a class="pay" data-package="boost-listing" href="https://buy.stripe.com/REPLACE_WITH_LINK">Pay securely</a></div>
+<a class="pay" data-package="boost-listing" href="https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01">Pay securely</a></div>
 <div class="row"><div class="n">Prefer Interac e-Transfer?<small>Reserve with your BST code — Martin activates your boost, usually the same day</small></div><a class="pay" data-boost-interac href="#boostReserve" style="background:#203B62">Reserve with Interac e-Transfer →</a></div>
 </div>
 
@@ -243,28 +233,30 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <label style="font-weight:700">Email <input id="orderEmail" required type="email" maxlength="120" placeholder="you@business.com" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px"></label>
 <label style="font-weight:700">Phone (optional) <input id="orderPhone" type="tel" maxlength="40" placeholder="(905) 555-0100" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px"></label>
 <label style="font-weight:700">Package <select id="orderPackage" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px">
-<option value="founding-dealer-single">Dealer Founding Single Ad — $5</option>
-<option value="founding-dealer-lot-pack">Dealer Founding Lot Pack — $25</option>
-<option value="founding-dealer-unlimited">Dealer Founding Unlimited — $50</option>
-<option value="founding-agent-single">Agent Founding Single Listing — $10</option>
-<option value="founding-agent-5-pack">Agent Founding 5-Pack — $25</option>
-<option value="founding-agent-unlimited">Agent Founding Unlimited — $45</option>
-<option value="founding-rentals-single">Rentals Founding Single Listing — $4.50</option>
-<option value="founding-rentals-unlimited">Rentals Founding Landlord Unlimited — $25</option>
-<option value="founding-services-single">Services Founding Solo Operator — $10</option>
-<option value="founding-jobs-single">Jobs Founding Single Job Post — $4.50</option>
-<option value="founding-jobs-unlimited">Jobs Founding Employer Unlimited — $25</option>
-<option value="dealer-single">Dealer Single Ad — $9.99</option>
-<option value="dealer-lot-pack">Dealer Lot Pack — $49.99</option>
-<option value="dealer-unlimited">Dealer Unlimited — $99.99</option>
-<option value="agent-single">Agent Single Listing — $19.99</option>
-<option value="agent-5-pack">Agent 5-Pack — $49.99</option>
-<option value="agent-unlimited">Agent Unlimited — $89.99</option>
-<option value="rentals-single">Rentals Single Listing — $8.99</option>
-<option value="rentals-unlimited">Rentals Landlord Unlimited — $49.99</option>
-<option value="services-single">Services Solo Operator — $19.99</option>
-<option value="jobs-single">Jobs Single Job Post — $8.99</option>
-<option value="jobs-unlimited">Jobs Employer Unlimited — $49.99</option>
+<option value="founding-dealer-single">Dealer Founding Single Ad — $24.50</option>
+<option value="founding-dealer-lot-pack">Dealer Founding Lot Pack — $74.50</option>
+<option value="founding-dealer-unlimited">Dealer Founding Unlimited — $124.50</option>
+<option value="founding-agent-single">Agent Founding Single Listing — $19.50</option>
+<option value="founding-agent-5-pack">Agent Founding 5-Pack — $64.50</option>
+<option value="founding-agent-unlimited">Agent Founding Unlimited — $99.50</option>
+<option value="founding-rentals-single">Rentals Founding Single Listing — $19.50</option>
+<option value="founding-rentals-unlimited">Rentals Founding Landlord Unlimited — $64.50</option>
+<option value="founding-services-single">Services Founding Solo Operator — $14.50</option>
+<option value="founding-services-unlimited">Services Founding Pro Unlimited — $49.50</option>
+<option value="founding-jobs-single">Jobs Founding Single Job Post — $24.50</option>
+<option value="founding-jobs-unlimited">Jobs Founding Employer Unlimited — $89.50</option>
+<option value="dealer-single">Dealer Single Ad — $49</option>
+<option value="dealer-lot-pack">Dealer Lot Pack — $149</option>
+<option value="dealer-unlimited">Dealer Unlimited — $249</option>
+<option value="agent-single">Agent Single Listing — $39</option>
+<option value="agent-5-pack">Agent 5-Pack — $129</option>
+<option value="agent-unlimited">Agent Unlimited — $199</option>
+<option value="rentals-single">Rentals Single Listing — $39</option>
+<option value="rentals-unlimited">Rentals Landlord Unlimited — $129</option>
+<option value="services-single">Services Solo Operator — $29</option>
+<option value="services-unlimited">Services Pro Unlimited — $99</option>
+<option value="jobs-single">Jobs Single Job Post — $49</option>
+<option value="jobs-unlimited">Jobs Employer Unlimited — $179</option>
 </select></label>
 <label id="orderCategoryRow" style="font-weight:700; display:none">Business category <select id="orderCategory" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px">
 <option value="">Pick your category…</option>
@@ -275,17 +267,17 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <option value="jobs">Jobs — employers</option>
 </select><span style="display:block;font-weight:600;font-size:12px;color:#7a8499;margin-top:4px">Your category is set by the founding package you picked — founding spots are capped at 10 per category.</span></label>
 <div id="orderLockinRow" style="display:none;border:1.5px solid #F4511E;border-radius:12px;padding:14px;background:#FFF7F3">
-<div style="font-weight:800;color:#203B62">Founding Member — <span id="orderLockinTerms">$5/mo · Billed monthly · Price locked for 12 months · First month free · Minimum 3-month term</span></div>
-<label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-weight:600;font-size:14px;line-height:1.5;cursor:pointer"><input type="checkbox" id="orderLockin" style="margin-top:3px;width:18px;height:18px;flex:0 0 auto"><span>Yes — lock in my founding price for 12 months, billed monthly from launch. I understand the founding term is a minimum of 3 months — I pay for 2 months and my first month is free — and that if I cancel early I'll repay the discounts I've received.</span></label>
+<div style="font-weight:800;color:#203B62">Founding Member — <span id="orderLockinTerms">$24.50/mo · Billed monthly · Price locked for 12 months · First month free</span></div>
+<label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-weight:600;font-size:14px;line-height:1.5;cursor:pointer"><input type="checkbox" id="orderLockin" style="margin-top:3px;width:18px;height:18px;flex:0 0 auto"><span>Yes — lock in my founding price for 12 months, billed monthly from launch. I understand my first month is free, and that if I cancel early I'll repay the discounts I've received.</span></label>
 </div>
-<div>Amount: <b id="orderAmount">$5</b> CAD</div>
+<div>Amount: <b id="orderAmount">$24.50</b> CAD</div>
 <button id="orderSubmit" style="background:#203B62;color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:700;cursor:pointer">Reserve this package</button>
 <div id="orderNotice" style="color:#7a8499;font-size:13px"></div>
 </div>
 <div id="orderDone" style="display:none;margin-top:14px;border:1.5px solid #1e7d32;border-radius:12px;padding:16px">
 <div style="font-weight:800;font-size:20px">Order <span id="orderNumberBig"></span> reserved ✓</div>
 <p id="orderSummary" style="color:#44506b"></p>
-<p><b>Next step:</b> send an Interac e-Transfer for <b id="orderAmountBig"></b> to <b>mm905media@gmail.com</b> with <b id="orderNumberBig2"></b> in the message. Your package will be activated within 24 hours of payment confirmation. Your month starts from activation, not from payment — and you'll get an email the moment it's live.</p>
+<p><b>Next step:</b> send an Interac e-Transfer for <b id="orderAmountBig"></b> to <b>mm905media@gmail.com</b> with <b id="orderNumberBig2"></b> in the message. Your package will be activated within 24 hours of payment confirmation. Your 30 days start from activation, not from payment — and you'll get an email the moment it's live.</p>
 <p><a href="dashboard.html">View my orders on the Dashboard</a> · <a href="advertise.html">Back to Advertise</a></p>
 </div>
 </div>
@@ -297,7 +289,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="steps">
 <div class="step"><div class="n">1</div><div class="t">Pick your package</div><div class="d">Choose the plan that fits your business above and hit Pay securely.</div></div>
 <div class="step"><div class="n">2</div><div class="t">Pay on Stripe's secure checkout</div><div class="d">Pay by card, Apple Pay or Google Pay on Stripe's own checkout page. Your receipt is emailed to you automatically.</div></div>
-<div class="step"><div class="n">3</div><div class="t">Your ad goes live</div><div class="d">We confirm your payment and activate your package within 24 hours — your month starts from activation, and you'll get an email the moment it's live.</div></div>
+<div class="step"><div class="n">3</div><div class="t">Your ad goes live</div><div class="d">We confirm your payment and activate your package within 24 hours — your 30 days start from activation, and you'll get an email the moment it's live.</div></div>
 </div>
 </div>
 

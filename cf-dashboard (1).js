@@ -1,0 +1,2305 @@
+/* ClassiFlip dashboard wiring v1.4 (step 4 + multi-photo + step 5 Boost + ad manager + business stats) — Supabase (marketplace-dev).
+ *
+ * WHAT IT DOES (signed-in users only; logged-out visitors keep the demo):
+ * - Replaces the demo listing cards with the signed-in user's REAL listings
+ *   (all statuses: active / pending / rejected / sold / expired / hidden),
+ *   with a real Delete action on each.
+ * - Replaces the demo message rows with the user's REAL threads (via
+ *   window.CFMessages.listThreads, the same module index.html uses).
+ * - Replaces the demo stats with REAL counts (active, pending, unread, orders).
+ * - Adds a "My orders" section: the user's own orders with status + expiry.
+ * - Step 5 Boost (v1.2, Interac-first): a "Boost · $2.99" button on each
+ *   ACTIVE own listing (never on pending / rejected / sold / expired);
+ *   the mBoost modal reserves a Pending boosts row with a DB-generated
+ *   BST code and shows honest "Payment sent — Martin activates your
+ *   boost" copy + Interac instructions (no fake "Ad boosted!" state
+ *   for real rows). A "My boosts" section shows the seller's own
+ *   boosts; the Admin section gains pending-boosts (Activate · 7
+ *   days), active-boosts (Expire) and expiring-within-3-days lists,
+ *   mirroring the orders queue. Re-boost extends: activating a boost
+ *   while another live boost exists for the same ad adds 7 days onto
+ *   the latest expiry instead of restarting the clock.
+ * - Adds an "Admin" section, visible ONLY when the user's profiles row has
+ *   is_admin = true: the pending-ads queue (Approve -> active, Reject ->
+ *   rejected) and the orders queue (Activate -> Active + 30-day expiry,
+ *   Expiring soon, Expired), plus a computed "expiring within 3 days" list.
+ * - Multi-photo (v1.1): pending queue cards show ALL of an ad's photos
+ *   as thumbnails (from listing_photos), not just the cover — moderation
+ *   sees every image before approving. Single-photo ads render exactly
+ *   as before. Deleting an ad also best-effort removes its storage
+ *   objects (paths derived from the photo URLs); the row delete itself
+ *   never waits on storage, so a storage failure can't block a delete.
+ * - Ad manager (v1.3): My listings gains a List/Grid toggle; real ads
+ *   gain a working Edit (title/price/description/location/photos) that
+ *   sends the ad back to pending approval, with category locked so the
+ *   package linkage can't drift. Admin gains a "Find a business" search
+ *   (business name, email, or phone) listing the account's ads with
+ *   Delete for phone-requested takedowns; deleting an ad never touches
+ *   its order, so no refund moves automatically.
+ *
+ * SECURITY NOTES:
+ * - This file contains NO keys. It reuses window.CFAuth.client (no keys of
+ *   its own), exactly like cf-listings.js and cf-messages.js.
+ * - The admin section is UI gating only. Real enforcement is server-side:
+ *   the admin approve/reject/update calls succeed only after the step-4
+ *   SQL (supabase/cf-step4-admin-rls.sql) is run in Supabase, which adds
+ *   admin-only read/update policies backed by the is_admin() helper.
+ *   Until that SQL runs, admin buttons fail with an RLS error and the
+ *   section shows a hint saying so — nothing is silently faked.
+ * - Demo fallback: when there is no signed-in session (or no Supabase
+ *   client, e.g. the local placeholder-key copy of cf-auth.js), this module
+ *   does nothing and the page keeps its original demo content.
+ */
+(function () {
+  'use strict';
+
+  function getClient() {
+    try {
+      if (window.CFAuth && window.CFAuth.client) return window.CFAuth.client;
+    } catch (e) {}
+    return null;
+  }
+
+  function el(id) { return document.getElementById(id); }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function money(n) {
+    try {
+      return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(n);
+    } catch (e) { return '$' + n; }
+  }
+
+  /* Buyer approval emails (Oct 28, 2026, automatic + fire-and-forget):
+     after a successful Approve or order Activate, ping the matching
+     Edge Function, which verifies the admin caller server-side and
+     emails the buyer from the database row — never from a request
+     field. Email failure is silent by design: the approval/activation
+     still stands. Buyer delivery itself only lands once Resend's
+     sender switches to @classiflip.com after domain day (sandbox
+     sender only reaches the account owner until then). */
+  function notifyBuyer(fn, body) {
+    try {
+      var client = getClient();
+      if (!client) return;
+      client.auth.getSession().then(function (s) {
+        var token = s && s.data && s.data.session && s.data.session.access_token;
+        if (!token) return;
+        fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/' + fn, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify(body)
+        }).catch(function () {});
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function shortDate(iso) {
+    try {
+      var d = new Date(iso);
+      return d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+    } catch (e) { return ''; }
+  }
+
+  function fullDate(iso) {
+    try {
+      var d = new Date(iso);
+      return d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch (e) { return ''; }
+  }
+
+  function say(t) {
+    try { if (typeof toast === 'function') toast(t); } catch (e) {}
+  }
+
+  var STATUS_PILL = {
+    active: ['live', 'Live'],
+    pending: ['pend', 'Pending approval'],
+    rejected: ['rej', 'Rejected'],
+    sold: ['pause', 'Sold'],
+    expired: ['pause', 'Expired'],
+    hidden: ['pause', 'Hidden']
+  };
+
+  function pillFor(status) {
+    var p = STATUS_PILL[status] || ['pause', status || 'Unknown'];
+    return '<span class="pill ' + p[0] + '">' + esc(p[1]) + '</span>';
+  }
+
+  /* Ad manager v1.3 state: list/grid view for My ads, plus the ad
+     currently being really edited (null when the editor is in demo
+     mode, so demo Save keeps working untouched). */
+  var dashView = 'list';
+  var realEdit = null;
+
+  var renderedReal = false;
+  var inFlight = false;
+
+  /* Launch gate (Oct 31, 2026, Martin's call): the Dashboard is
+     members-only. With a live auth client and NO session, bounce to
+     the homepage instead of serving the demo content. No client yet
+     (script still loading) never bounces — the boot check polls until
+     the client appears, and a SIGNED_OUT event bounces too. */
+  var gateDone = false;
+  function gateBounce() {
+    if (gateDone) return;
+    gateDone = true;
+    try { location.replace('index.html'); } catch (e) {}
+  }
+  function gateCheck() {
+    var client = getClient();
+    if (!client) return false;
+    try {
+      if (!gateCheck.subscribed && client.auth.onAuthStateChange) {
+        gateCheck.subscribed = true;
+        client.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_OUT') gateBounce(); });
+      }
+    } catch (e) {}
+    client.auth.getSession().then(function (s) {
+      if (!(s && s.data && s.data.session)) gateBounce();
+    }).catch(function () {});
+    return true;
+  }
+  (function gateBoot() {
+    if (gateCheck()) return;
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      if (gateCheck() || tries > 20) clearInterval(iv);
+    }, 250);
+  })();
+
+  /* ---- Step 5 Boost (v1.2) ---- */
+  var BOOST_PRICE = 2.99;
+  var BOOST_DAYS = 7;
+  var BOOST_ADMIN_EMAIL = 'mm905media@gmail.com';
+  /* Stripe Payment Link for the $2.99 boost — LIVE Nov 30, 2026
+     (was a REPLACE_WITH placeholder until the link was built).
+     The card button (#boostCardPay) is shown only behind
+     stripeLinkReady(), and the button inserts a Pending boosts row
+     FIRST (payment_method 'stripe'), then opens this link with the
+     boosts row id as ?client_reference_id= — same reserve-first
+     pattern as orders. Interac remains the other path; the buyer
+     picks one. Phase 1 is still MANUAL activation by Martin. */
+  var BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
+  function stripeLinkReady() {
+    return BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1;
+  }
+  /* The listing a real Boost-button click is currently targeting
+     (set by the data-cf-boost handler, cleared after a successful
+     reserve). The page's demo openBoost(name) flow never sets this,
+     so demo boosts always take the page's original fake path. */
+  var boostListing = null;
+  function playBoostSound() {
+    try {
+      var C = window._cfBoostAc;
+      if (!C || C.state === 'closed') C = window._cfBoostAc = new (window.AudioContext || window.webkitAudioContext)();
+      var run = function () {
+        try {
+          var t0 = C.currentTime;
+          function ping(at, fq, peak, dur) {
+            var o = C.createOscillator(), o2 = C.createOscillator(), g = C.createGain();
+            o.type = 'square'; o.frequency.value = fq; o2.type = 'square'; o2.frequency.value = fq * 1.007;
+            g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(peak, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+            o.connect(g); o2.connect(g); g.connect(C.destination); o.start(at); o.stop(at + dur + 0.02); o2.start(at); o2.stop(at + dur + 0.02);
+          }
+          var gaps = [0.055, 0.065, 0.075, 0.085, 0.1, 0.115, 0.13], tt = t0;
+          gaps.forEach(function (gp, i) { tt += gp; ping(tt, i % 2 ? 2093 : 1568, 0.05, 0.05); });
+          ping(t0 + 0.80, 2637, 0.16, 0.5); ping(t0 + 0.80, 3520, 0.07, 0.4); ping(t0 + 0.80, 1046.5, 0.06, 0.5);
+        } catch (e) {}
+      };
+      /* Repeat-play fix: on phones the audio context can go
+         suspended between boosts, and notes scheduled while
+         suspended never sound — so resume first, then play. */
+      if (C.state === 'suspended') { try { C.resume().then(run).catch(run); } catch (e) { run(); } }
+      else run();
+    } catch (e) {}
+  }
+
+
+  /* Restore the mBoost modal to its demo state (fake Pay button
+     visible, real Interac button hidden). Used only for the stale
+     edge where the modal is reopened without a real target — the
+     demo flow then works exactly as the page defines it. */
+  function restoreBoostModalDemo() {
+    boostListing = null;
+    var fakePay = el('boostFakePay'); if (fakePay) fakePay.style.display = '';
+    var rp = el('boostRealPay'); if (rp) rp.style.display = 'none';
+    var cp = el('boostCardPay'); if (cp) cp.style.display = 'none';
+    var rd = el('boostRealDone'); if (rd) rd.classList.add('hidden');
+    var note = el('boostPayNote'); if (note) note.textContent = 'Secure checkout · Interac, Visa, Mastercard';
+    var form = el('boostForm'); if (form) form.classList.remove('hidden');
+    var bd = el('boostDone'); if (bd) bd.classList.add('hidden');
+  }
+
+  async function getUser(client) {
+    try {
+      var res = await client.auth.getUser();
+      return res && res.data && res.data.user ? res.data.user : null;
+    } catch (e) { return null; }
+  }
+
+  async function refresh() {
+    if (inFlight) return;
+    var client = getClient();
+    if (!client) return; /* No live client: keep the demo. */
+    var user = await getUser(client);
+    if (!user) {
+      /* Signed out: the launch gate owns this now — bounce home
+         instead of restoring the demo. */
+      gateBounce();
+      return;
+    }
+    inFlight = true;
+    try { await renderReal(client, user); renderedReal = true; }
+    catch (e) { /* Keep demo content on any fetch failure. */ }
+    inFlight = false;
+  }
+
+  /* ============================================================
+     Dealer pages (v1.11): real business-profile storage.
+     - The dashboard's "Business profile" section (profileBiz) is
+       wired to the public.business_profiles table: Save upserts the
+       signed-in advertiser's row (display name required), the logo
+       file uploads to the existing public 'listing-photos' bucket
+       at business-logos/<uid>/logo.<ext> on Save, and Preview
+       navigates to the real seller.html page when a saved row
+       exists — otherwise it renders a live preview modal from the
+       form's current unsaved values (no database write).
+     - The section is only un-hidden for advertisers (see renderReal
+       below); private sellers never see it and can never create a
+       row — the migration's trigger enforces advertiser-only.
+     - Fails soft everywhere: if the migration hasn't run yet, or
+       the user isn't signed in, Save/Preview toast and nothing
+       breaks. No demo data is ever written.
+     ============================================================ */
+  var __cfBizLoaded = false;
+  window.__cfBizUserId = null;
+
+  function cfBizClient() {
+    try {
+      if (window.CFAuth && window.CFAuth.client) return window.CFAuth.client;
+    } catch (e) {}
+    return null;
+  }
+
+  function cfBizUid() {
+    try {
+      var c = cfBizClient();
+      if (c && c.auth && typeof c.auth.getUser === 'function') {
+        return c.auth.getUser().then(function (r) {
+          return (r && r.data && r.data.user) ? r.data.user.id : null;
+        });
+      }
+    } catch (e) {}
+    return Promise.resolve(null);
+  }
+
+  function cfBizLoad() {
+    /* Load the signed-in advertiser's row once per session, into
+       the form — but never clobber a form the user is mid-edit on
+       (a refresh re-render would wipe their typing). */
+    if (__cfBizLoaded) return Promise.resolve();
+    __cfBizLoaded = true;
+    var client = cfBizClient();
+    if (!client) return Promise.resolve();
+    return cfBizUid().then(function (uid) {
+      if (!uid) return;
+      window.__cfBizUserId = uid;
+      return client.from('business_profiles').select('*').eq('id', uid).maybeSingle()
+        .then(function (res) {
+          if (res.error || !res.data) return;
+          var b = res.data;
+          var set = function (id, v) {
+            var el = document.getElementById(id);
+            if (el && !el.value) el.value = v || '';
+          };
+          set('bpName', b.display_name);
+          set('bpTag', b.tagline);
+          set('bpWeb', b.website);
+          set('bpPhone', b.business_phone);
+          set('bpAddr', b.address);
+          set('bpHours', b.hours);
+          set('bpAbout', b.about);
+          var img = document.getElementById('logoImg');
+          var empty = document.getElementById('lzEmpty');
+          if (b.logo_url && img) {
+            img.src = b.logo_url;
+            img.classList.remove('hidden');
+            if (empty) empty.classList.add('hidden');
+          }
+        });
+    }).catch(function () { /* fail soft: form stays blank, Save still works */ });
+  }
+
+  function cfBizSave() {
+    var nameEl = document.getElementById('bpName');
+    var name = nameEl ? nameEl.value.trim() : '';
+    if (!name) {
+      if (typeof toast === 'function') toast('Add a display name first');
+      if (nameEl) nameEl.focus();
+      return;
+    }
+    var client = cfBizClient();
+    if (!client) {
+      if (typeof toast === 'function') toast('Sign in as a business to save a profile');
+      return;
+    }
+    var btn = document.getElementById('bpSaveBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    var done = function (msg) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save profile'; }
+      if (typeof toast === 'function') toast(msg);
+    };
+    cfBizUid().then(function (uid) {
+      if (!uid) { done('Sign in as a business to save a profile'); return; }
+      window.__cfBizUserId = uid;
+      var web = (document.getElementById('bpWeb') || {}).value || '';
+      web = web.trim();
+      /* Bare domains get https:// — the migration's CHECK requires
+         a scheme, and buyers expect a clickable link. */
+      if (web && !/^https?:\/\//i.test(web)) web = 'https://' + web;
+      var row = {
+        id: uid,
+        display_name: name,
+        tagline: ((document.getElementById('bpTag') || {}).value || '').trim() || null,
+        website: web || null,
+        business_phone: ((document.getElementById('bpPhone') || {}).value || '').trim() || null,
+        address: ((document.getElementById('bpAddr') || {}).value || '').trim() || null,
+        hours: ((document.getElementById('bpHours') || {}).value || '').trim() || null,
+        about: ((document.getElementById('bpAbout') || {}).value || '').trim() || null
+      };
+      var fileInput = document.getElementById('logoInput');
+      var file = fileInput && fileInput.files ? fileInput.files[0] : null;
+      var uploadLogo = Promise.resolve(null);
+      if (file) {
+        var ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+        var path = 'business-logos/' + uid + '/logo.' + ext;
+        uploadLogo = client.storage.from('listing-photos').upload(path, file, { upsert: true })
+          .then(function (up) {
+            if (up.error) throw up.error;
+            return client.storage.from('listing-photos').getPublicUrl(path).data.publicUrl;
+          });
+      }
+      return uploadLogo.then(function (logoUrl) {
+        if (logoUrl) row.logo_url = logoUrl;
+        return client.from('business_profiles').upsert(row, { onConflict: 'id' });
+      }).then(function (res) {
+        if (res.error) throw res.error;
+        done('Business profile saved');
+      }).catch(function (err) {
+        done('Could not save profile: ' + (err && err.message ? err.message : 'unknown error'));
+      });
+    }).catch(function () { done('Could not save profile — try again'); });
+  }
+
+  function cfBizEsc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* Same bare-domain rule as Save: trim, prefix https:// when no
+     scheme is present. The result always starts with http(s), so
+     it is safe to render as a link; anything else yields null. */
+  function cfBizWebLink() {
+    var el = document.getElementById('bpWeb');
+    var web = el ? el.value.trim() : '';
+    if (!web) return null;
+    if (!/^https?:\/\//i.test(web)) web = 'https://' + web;
+    return web;
+  }
+
+  function cfBizLivePreview() {
+    /* Unsaved-form preview: renders ONLY what the seller typed
+       (plus the picked logo — the logo-pick preview image, data URL
+       or saved URL) into the dashboard modal. Writes NOTHING to
+       the database, so it works before the first Save. */
+    var val = function (id) {
+      var el = document.getElementById(id);
+      return el ? el.value.trim() : '';
+    };
+    var name = val('bpName') || 'Your business';
+    var tag = val('bpTag');
+    var web = cfBizWebLink();
+    var phone = val('bpPhone'), addr = val('bpAddr'), hours = val('bpHours');
+    var about = val('bpAbout');
+    var logoHtml = '&#127978;';
+    try {
+      var img = document.getElementById('logoImg');
+      if (img && !img.classList.contains('hidden') && img.src &&
+          /^(data:image\/|https?:\/\/)/i.test(img.src)) {
+        logoHtml = '<img src="' + cfBizEsc(img.src) + '" alt="">';
+      }
+    } catch (e) {}
+    var info = [];
+    if (web) info.push('<b>Web:</b> <a href="' + cfBizEsc(web) + '" target="_blank" rel="noopener">' + cfBizEsc(web) + '</a>');
+    if (phone) info.push('<b>Phone:</b> ' + cfBizEsc(phone));
+    if (addr) info.push('<b>Address:</b> ' + cfBizEsc(addr));
+    if (hours) info.push('<b>Hours:</b> ' + cfBizEsc(hours));
+    var body = document.getElementById('bpvBody');
+    if (!body) return;
+    body.innerHTML =
+      '<div class="pvbanner">Preview &mdash; this is how buyers will see it. Hit Save to publish.</div>' +
+      '<div class="pvhead"><div class="plogo">' + logoHtml + '</div><div><div class="pn">' + cfBizEsc(name) + '</div>' +
+      (tag ? '<div class="pt">' + cfBizEsc(tag) + '</div>' : '') + '</div></div>' +
+      (info.length ? '<div class="pvinfo">' + info.join('<br>') + '</div>' : '') +
+      (about ? '<p style="font-size:14px;line-height:1.65;white-space:pre-line">' + cfBizEsc(about) + '</p>' : '') +
+      '<p style="font-size:13.5px;color:var(--mu)">Your live listings will appear here on the real page.</p>';
+    try {
+      if (typeof openM === 'function') openM('mBizPreview');
+      else document.getElementById('mBizPreview').classList.add('on');
+    } catch (e) {}
+  }
+
+  function cfBizPreview() {
+    /* Saved row? Navigate to the real public page. No row yet?
+       Render the live preview from the form's unsaved values
+       instead of the "doesn't exist yet" page. Never writes. */
+    var client = cfBizClient();
+    var check = function (uid) {
+      if (!uid) {
+        if (typeof toast === 'function') toast('Sign in as a business to preview your page');
+        return;
+      }
+      window.__cfBizUserId = uid;
+      if (!client) { cfBizLivePreview(); return; }
+      client.from('business_profiles').select('id').eq('id', uid).maybeSingle()
+        .then(function (res) {
+          if (res && res.data) location.href = 'seller.html?id=' + encodeURIComponent(uid);
+          else cfBizLivePreview();
+        })
+        .catch(function () { cfBizLivePreview(); });
+    };
+    /* The cached id alone doesn't prove a row exists (a seller can
+       be signed in without ever saving), so always check the row. */
+    if (window.__cfBizUserId) { check(window.__cfBizUserId); return; }
+    cfBizUid().then(check);
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.id === 'bpSaveBtn') { e.preventDefault(); cfBizSave(); }
+    if (e.target && e.target.id === 'bpPreviewBtn') { e.preventDefault(); cfBizPreview(); }
+    if (e.target && e.target.id === 'bpvSaveBtn') {
+      e.preventDefault();
+      try {
+        if (typeof closeM === 'function') closeM('mBizPreview');
+        else document.getElementById('mBizPreview').classList.remove('on');
+      } catch (err) {}
+      cfBizSave();
+    }
+  });
+
+  async function renderReal(client, user) {
+    /* Profile (may be missing: the sign-in upsert bug means brand-new
+       users can lack a row until Martin adds one manually). */
+    var profile = null;
+    try {
+      var pr = await client.from('profiles').select('display_name,role,is_admin').eq('id', user.id).maybeSingle();
+      if (pr && pr.data) profile = pr.data;
+    } catch (e) {}
+    var displayName = (profile && profile.display_name) || (user.email || '').split('@')[0] || 'Seller';
+    var role = (profile && profile.role === 'advertiser') ? 'advertiser' : 'private';
+    var isAdmin = !!(profile && profile.is_admin);
+
+    /* Own listings, own orders, own boosts, real threads — four
+       independent reads. */
+    var listings = [], orders = [], threads = [], myBoosts = [];
+    try {
+      var lr = await client.from('listings')
+        .select('id,title,price,category,condition,location,status,created_at,photo_url,rejection_reason')
+        .eq('seller_id', user.id).order('created_at', { ascending: false }).limit(100);
+      /* Fail-soft: if the reject-reason SQL has not run yet, the
+         column does not exist and this select errors — retry
+         without it so My ads still loads, just without reasons. */
+      if (lr && lr.error) {
+        lr = await client.from('listings')
+          .select('id,title,price,category,condition,location,status,created_at,photo_url')
+          .eq('seller_id', user.id).order('created_at', { ascending: false }).limit(100);
+      }
+      if (lr && lr.data) listings = lr.data;
+    } catch (e) {}
+    try {
+      var orr = await client.from('orders')
+        .select('id,order_number,business_name,package,amount,buyer_name,buyer_email,status,expires_at,created_at,term')
+        .eq('buyer_id', user.id).order('created_at', { ascending: false }).limit(50);
+      if (orr && orr.data) orders = orr.data;
+    } catch (e) {}
+    /* Step 5 Boost: own boosts (RLS: buyer_id = auth.uid()). If the
+       step-5 SQL has not run yet this returns [] and the boosts
+       section says so — same fail-soft pattern as the other reads. */
+    try {
+      var br = await client.from('boosts')
+        .select('id,listing_id,amount,payment_method,status,payment_ref,expires_at,activated_at,created_at')
+        .eq('buyer_id', user.id).order('created_at', { ascending: false }).limit(50);
+      if (br && br.data) myBoosts = br.data;
+    } catch (e) {}
+    try {
+      if (window.CFMessages && window.CFMessages.listThreads) {
+        var th = await window.CFMessages.listThreads();
+        if (th) threads = th;
+      }
+    } catch (e) {}
+
+    /* Business stats (v1.4): per-ad views/clicks via the
+       get_my_listing_stats RPC (ownership enforced inside the
+       function) + message counts from the messages table (RLS
+       already limits rows to threads this seller is party to).
+       Best-effort throughout: a failed fetch leaves zeroes and
+       never blocks the dashboard. Stats start at this deploy —
+       older traffic was never recorded, so early counts are low
+       by design, not by error. */
+    var statsByListing = {};
+    var msgCountByListing = {};
+    try {
+      var st = await client.rpc('get_my_listing_stats');
+      (st.data || []).forEach(function (r) { statsByListing[r.listing_id] = r; });
+    } catch (e) {}
+    try {
+      var ids = listings.map(function (l) { return l.id; });
+      if (ids.length) {
+        var mq = await client.from('messages').select('listing_id').in('listing_id', ids);
+        (mq.data || []).forEach(function (m) { msgCountByListing[m.listing_id] = (msgCountByListing[m.listing_id] || 0) + 1; });
+      }
+    } catch (e2) {}
+    function statsLine(id) {
+      var s = statsByListing[id] || {};
+      var v = s.impressions || 0, c = s.clicks || 0, m = msgCountByListing[id] || 0;
+      return v + ' views · ' + c + ' clicks · ' + m + ' messages';
+    }
+
+    var nActive = listings.filter(function (x) { return x.status === 'active'; }).length;
+    var nPending = listings.filter(function (x) { return x.status === 'pending'; }).length;
+    var nUnread = threads.filter(function (t) { return t.unread; }).length;
+
+    /* Header + demo banner become the signed-in identity. */
+    var who = el('whoName'); if (who) who.textContent = displayName + (role === 'advertiser' ? ' · Advertiser' : ' · Seller');
+    var demobar = document.querySelector('.demobar');
+    if (demobar) demobar.innerHTML = 'Signed in as <b>' + esc(user.email || displayName) + '</b>' + (isAdmin ? ' · <b>Admin</b>' : '');
+    var dashTitle = el('dashTitle'); if (dashTitle) dashTitle.textContent = role === 'advertiser' ? 'Advertiser dashboard' : 'My listings';
+    var dashSub = el('dashSub');
+    if (dashSub) dashSub.textContent = nActive + ' active · ' + nPending + ' pending approval · Mississauga, ON';
+    /* Admins get the founder view (Oct 31, Martin): the top of the
+       dashboard becomes a Site overview — live site totals and the
+       queues waiting on him — instead of his personal numbers.
+       His own ads/orders/boosts still live in the tabs below. */
+    if (isAdmin) {
+      if (dashTitle) dashTitle.textContent = 'Site overview';
+      if (dashSub) dashSub.textContent = 'Live ClassiFlip totals — admin only, never shown to the public.';
+    }
+
+    /* Demo-only sections go away for signed-in users (their content is
+       hardcoded demo data — showing it for a real account would be fake). */
+    ['statsBiz', 'planBiz', 'upgradeSeller', 'listBiz', 'profileBiz'].forEach(function (id) {
+      var n = el(id); if (n) n.classList.add('hidden');
+    });
+    /* Dealer pages (v1.11): the Business profile section is real
+       now (wired to business_profiles), so advertisers get it back
+       — with their saved row loaded. Private sellers never see it:
+       the section stays hidden for them, and the migration's
+       trigger would refuse their row anyway. */
+    if (role === 'advertiser') {
+      var pb = el('profileBiz');
+      if (pb) pb.classList.remove('hidden');
+      var dtb = el('dtabBiz');
+      if (dtb) dtb.hidden = false;
+      window.__cfBizUserId = user.id;
+      cfBizLoad();
+    }
+    var statsSeller = el('statsSeller');
+    if (statsSeller) {
+      statsSeller.classList.remove('hidden');
+      if (isAdmin) {
+        /* Site overview strip (admin only): total users, total ads,
+           pending ads, pending packages. renderAdmin fills the
+           numbers with exact count queries. The two pending cards
+           are buttons — tap one and it opens the matching Admin
+           tab below, so a waiting queue is one tap from handled. */
+        statsSeller.innerHTML =
+          '<div class="stat"><div class="n" id="ovUsers">…</div><div class="l">Total users</div></div>' +
+          '<div class="stat"><div class="n" id="ovAds">…</div><div class="l">Total ads</div></div>' +
+          '<div class="stat" data-cf-ovgo="approvals" style="cursor:pointer"><div class="n" id="ovPendingAds">…</div><div class="l">Pending ads · tap to review</div></div>' +
+          '<div class="stat" data-cf-ovgo="orders" style="cursor:pointer"><div class="n" id="ovPendingOrders">…</div><div class="l">Pending packages · tap to activate</div></div>' +
+          '<div class="stat"><div class="n" id="ovWaitlist">…</div><div class="l" id="ovWaitlistLabel">Waitlist signups</div></div>';
+      } else {
+        statsSeller.innerHTML =
+          '<div class="stat"><div class="n">' + nActive + '</div><div class="l">Active listings</div></div>' +
+          '<div class="stat"><div class="n">' + nPending + '</div><div class="l">Pending approval</div></div>' +
+          '<div class="stat' + (nUnread ? ' hot' : '') + '"><div class="n">' + nUnread + '</div><div class="l">Unread messages</div></div>' +
+          '<div class="stat"><div class="n">' + orders.length + '</div><div class="l">My orders</div></div>';
+      }
+    }
+
+    /* Personal tab badges: ads total, unread messages, orders
+       total, live boosts — the at-a-glance counts on the tab bar. */
+    setTabBadge('dtabNAds', listings.length, false);
+    setTabBadge('dtabNMsg', nUnread, false);
+    setTabBadge('dtabNOrders', orders.length, false);
+    setTabBadge('dtabNBoosts', myBoosts.filter(function (b) { return b.status === 'Active'; }).length, false);
+
+    /* Real listing cards (ad manager v1.3): List/Grid toggle above the
+       list; Edit is real (title/price/description/location/photos,
+       back to pending on save); Delete is real; View links to the
+       marketplace.
+       Step 5 Boost: a Boost button on ACTIVE rows only, plus a
+       "Boosted until" pill when the ad has a live boost (an Active
+       boosts row with expires_at in the future — the latest expiry
+       wins, because re-boost extends). Nov 5 (Martin's catch): while
+       a boost is live the Boost button is NOT rendered at all — a
+       boosted ad wearing a live "Boost · $2.99" button invites an
+       accidental second purchase. The pill carries the state; the
+       button returns on its own once the boost expires. */
+    var liveBoostByListing = {};
+    (function () {
+      var nowMs = Date.now();
+      myBoosts.forEach(function (b) {
+        if (b.status !== 'Active' || !b.expires_at) return;
+        var ms = new Date(b.expires_at).getTime();
+        if (ms > nowMs && (!liveBoostByListing[b.listing_id] || ms > liveBoostByListing[b.listing_id])) liveBoostByListing[b.listing_id] = ms;
+      });
+    })();
+    var listSeller = el('listSeller');
+    if (listSeller) {
+      listSeller.classList.remove('hidden');
+      if (!listings.length) {
+        listSeller.innerHTML = '<div class="notice">No ads yet — post one from the Marketplace and it will show up here once approved.</div>';
+      } else {
+        var viewBar = '<div class="adviewbar"><span class="lbl">My ads</span>' +
+          '<button class="btn gho' + (dashView === 'list' ? ' on' : '') + '" data-cf-view="list">List</button>' +
+          '<button class="btn gho' + (dashView === 'grid' ? ' on' : '') + '" data-cf-view="grid">Grid</button></div>';
+        var cardsHtml = listings.map(function (x) {
+          var viewBtn = x.status === 'active'
+            ? '<a class="btn gho" href="index.html?ad=' + esc(x.id) + '">View</a>'
+            : '<span class="btn gho" style="opacity:.55">' + (x.status === 'pending' ? 'Awaiting approval' : esc(x.status)) + '</span>';
+          var boostPill = liveBoostByListing[x.id]
+            ? ' <span class="pill boost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:1em;height:1em;vertical-align:-0.15em"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg> Boosted until ' + fullDate(new Date(liveBoostByListing[x.id]).toISOString()) + '</span>' : '';
+          var boostBtn = (x.status === 'active' && !liveBoostByListing[x.id])
+            ? '<button class="btn pri" data-cf-boost="' + esc(x.id) + '" data-cf-boost-title="' + esc(x.title) + '">Boost · $2.99</button>' : '';
+          var editBtn = (x.status === 'active' || x.status === 'pending' || x.status === 'rejected')
+            ? '<button class="btn gho" data-cf-edit="' + esc(x.id) + '">Edit</button>' : '';
+          var delBtn = '<button class="btn gho danger" data-cf-del="' + esc(x.id) + '">Delete</button>';
+          /* Mark sold (Oct 29, Martin): a dealer/agent sells a car or
+             a home, they tap Mark sold — status -> 'sold', ad leaves
+             the public grid (public fetch is active-only), the card
+             wears the existing Sold pill, and the slot frees up for
+             a replacement (quota counts active+pending only, see
+             cf-listings.js). No admin approval needed: owners may
+             mark sold/hidden under the step-4 RLS policy, and the
+             self-approve trigger only blocks transitions INTO
+             'active'. Two-tap, same pattern as Delete, so a stray
+             tap can't sell a live ad. Active ads only — sold ads
+             already lost Edit/Boost/View by the existing gates. */
+          var soldBtn = x.status === 'active'
+            ? '<button class="btn gho" data-cf-sold="' + esc(x.id) + '">Mark sold</button>' : '';
+          /* Rejected red-box alert (Oct 29, Martin's call): a rejected
+             ad must be impossible to miss, so the seller sees what
+             to fix. Same box in list + grid — rejNote is shared.
+             Package guidance (Oct 29, best-solution build): a
+             wrong-category rejection into a PAID family must tell
+             the seller to get the package first, then post new —
+             category stays locked in the editor, so no reclassify
+             dodge around the package gate. */
+          var rejReason = x.rejection_reason || '';
+          var rejPkgLine = /Services/.test(rejReason)
+            ? '<br>Posting as a business? <a href="advertise.html" style="color:#7f1d1d;font-weight:700;text-decoration:underline">Get a services package</a>, then post a new ad under Services.' : '';
+          var rejNote = (x.status === 'rejected')
+            ? '<div style="margin:8px 0;padding:10px 12px;border:1px solid #e5484d;border-radius:10px;background:#fdecea;color:#7f1d1d;font-size:14px;line-height:1.4"><strong>Rejected — fix this:</strong> ' + esc(rejReason || 'Rejected by admin.') + rejPkgLine + '</div>' : '';
+          if (dashView === 'grid') {
+            return '<div class="gtile"><div class="gph">' +
+              (x.photo_url ? '<img src="' + esc(x.photo_url) + '" alt="">' : '&#128722;') + '</div>' +
+              '<div class="gb"><div class="t">' + esc(x.title) + ' ' + pillFor(x.status) + boostPill + '</div>' +
+              '<div class="p">' + money(x.price) + '</div>' +
+              '<div class="s">' + esc(x.category || '') + ' · ' + esc(x.location || '') + ' · ' + shortDate(x.created_at) + '</div>' +
+              rejNote +
+              '<div class="s">' + statsLine(x.id) + '</div>' +
+              '<div class="acts">' + viewBtn + boostBtn + editBtn + soldBtn + delBtn + '</div></div></div>';
+          }
+          return '<div class="lcard">' +
+            (x.photo_url ? '<img src="' + esc(x.photo_url) + '" alt="">' : '<div class="ph">&#128722;</div>') +
+            '<div class="inf"><div class="t">' + esc(x.title) + ' ' + pillFor(x.status) + boostPill + '</div>' +
+            '<div class="p">' + money(x.price) + '</div>' +
+            '<div class="s">' + esc(x.category || '') + ' · ' + esc(x.condition || '') + ' · ' + esc(x.location || '') + ' · posted ' + shortDate(x.created_at) + '</div>' +
+            rejNote +
+            '<div class="s">' + statsLine(x.id) + '</div></div>' +
+            '<div class="acts">' + viewBtn + boostBtn + editBtn + soldBtn + delBtn + '</div>' +
+            '</div>';
+        }).join('');
+        listSeller.innerHTML = viewBar + (dashView === 'grid' ? '<div class="adgrid">' + cardsHtml + '</div>' : cardsHtml);
+      }
+    }
+
+    /* Real message threads. */
+    var msgSect = el('msgSect');
+    if (msgSect) {
+      var rows = '';
+      if (!threads.length) {
+        rows = '<div class="notice">No messages yet — when a buyer messages you about an ad, the thread shows up here.</div>';
+      } else {
+        rows = threads.map(function (t) {
+          var initial = (t.name || 'S').charAt(0).toUpperCase();
+          return '<div class="msgrow" onclick="location.href=\'messaging.html?thread=\'+encodeURIComponent(\'' + esc(t.id) + '\')" style="cursor:pointer"><div class="av">' + esc(initial) + '</div>' +
+            '<div class="b"><div class="u">' + esc(t.name || 'Seller') + '</div>' +
+            '<div class="x">' + esc(t.ad || '') + (t.lastBody ? ' — ' + esc(t.lastBody) : '') + '</div></div>' +
+            '<div class="t">' + esc(t.time || '') + '</div>' + (t.unread ? '<div class="unread"></div>' : '') + '</div>';
+        }).join('');
+      }
+      msgSect.innerHTML = '<h2>Messages</h2>' + rows +
+        '<button class="btn gho" style="width:100%;margin-top:8px" onclick="location.href=\'messaging.html\'">Open all messages</button>';
+    }
+
+    /* My orders (own rows only — RLS guarantees this). */
+    var ordersSect = el('ordersSect');
+    if (ordersSect) {
+      ordersSect.classList.remove('hidden');
+      var ol = el('ordersList');
+      if (ol) {
+        if (!orders.length) {
+          ol.innerHTML = '<div class="notice">No orders yet — pick a package on the Advertise page and reserve it with Interac e-Transfer.</div>';
+        } else {
+          ol.innerHTML = orders.map(function (o) {
+            var oDel = o.status === 'Pending'
+              ? '<div class="acts"><button class="btn gho danger" data-cf-order-del="' + esc(o.id) + '">Delete</button></div>'
+              : '';
+            return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.package || '') + ' ' + pillForOrder(o.status) + '</div>' +
+              '<div class="p">' + money(o.amount) + '</div>' +
+              '<div class="s">' + esc(o.business_name || '') + ' · ordered ' + fullDate(o.created_at) +
+              (o.expires_at ? ' · expires ' + fullDate(o.expires_at) : '') + orderTermSuffix(o) + '</div></div>' + oDel + '</div>';
+          }).join('');
+        }
+      }
+    }
+
+    /* My boosts (own rows only — RLS guarantees this). Boost amounts
+       are NOT run through money(): it rounds to whole dollars and a
+       boost is $2.99, so the exact $2.99 is formatted directly. */
+    var boostsSect = el('boostsSect');
+    if (boostsSect) {
+      boostsSect.classList.remove('hidden');
+      var bl = el('boostsList');
+      if (bl) {
+        if (!myBoosts.length) {
+          bl.innerHTML = '<div class="notice">No boosts yet — boost a live ad from My listings and it shows up here.</div>';
+        } else {
+          var titlesById = {};
+          listings.forEach(function (x) { titlesById[x.id] = x.title; });
+          bl.innerHTML = myBoosts.map(function (b) {
+            var bDel = b.status === 'Pending'
+              ? '<div class="acts"><button class="btn gho danger" data-cf-boost-del="' + esc(b.id) + '">Delete</button></div>'
+              : '';
+            return '<div class="lcard"><div class="inf"><div class="t">' + esc(b.payment_ref || 'Boost') + ' · ' + esc(titlesById[b.listing_id] || 'Ad') + ' ' + pillForOrder(b.status) + '</div>' +
+              '<div class="p">$' + Number(b.amount).toFixed(2) + ' · ' + (b.payment_method === 'etransfer' ? 'Interac e-Transfer' : 'Card') + '</div>' +
+              '<div class="s">reserved ' + fullDate(b.created_at) +
+              (b.activated_at ? ' · activated ' + fullDate(b.activated_at) : '') +
+              (b.expires_at ? ' · expires ' + fullDate(b.expires_at) : '') + '</div></div>' + bDel + '</div>';
+          }).join('');
+        }
+      }
+    }
+
+    /* Post button goes to the real post flow on the marketplace. */
+    var postBtn = el('postBtn');
+    if (postBtn) postBtn.onclick = function () { location.href = 'index.html'; };
+
+    /* Admin queue — only for is_admin users. */
+    var adminSect = el('adminSect');
+    if (adminSect && isAdmin) {
+      adminSect.classList.remove('hidden');
+      await renderAdmin(client);
+    }
+  }
+
+  function pillForOrder(status) {
+    var map = { Pending: 'pend', Active: 'live', 'Expiring soon': 'pend', Expired: 'pause' };
+    return '<span class="pill ' + (map[status] || 'pause') + '">' + esc(status || '') + '</span>';
+  }
+
+  /* Founding lock-in (Nov 3, 2026): orders.term carries the buyer's
+     chosen terms — founding reserves store 'founding-lock-12-monthly'.
+     Anything else (or the column not migrated yet) renders nothing. */
+  function orderTermSuffix(o) {
+    return (o && o.term === 'founding-lock-12-monthly')
+      ? ' · Founding Member: price locked 12 months · billed monthly · first month free'
+      : '';
+  }
+
+  /* Admin -> Users roster (Oct 31, 2026): every account with its ad
+     counts and current package, plus a permanent Delete that calls
+     the cf-admin-delete-user Edge Function (admin is verified there
+     and the service key never reaches the browser). Own account and
+     other admins render WITHOUT a Delete button; the function
+     refuses those deletes server-side too. Fails soft: any fetch
+     error shows a hint in place of the roster. */
+  async function renderAdminUsers(client) {
+    var box = el('adminUsersList');
+    if (!box) return;
+    box.innerHTML = '<div class="notice">Loading users…</div>';
+    var me = await getUser(client);
+    var profiles = null;
+    try {
+      var pr = await client.from('profiles').select('id,display_name,email,role,is_admin,created_at').order('created_at', { ascending: false }).limit(500);
+      if (pr.error) throw pr.error;
+      profiles = pr.data || [];
+    } catch (e1) {
+      try {
+        var pr2 = await client.from('profiles').select('id,display_name,email,role,is_admin').limit(500);
+        profiles = (pr2 && pr2.data) || null;
+      } catch (e2) { profiles = null; }
+    }
+    if (!profiles) { box.innerHTML = '<div class="notice">Users unavailable right now.</div>'; return; }
+    if (!profiles.length) { box.innerHTML = '<div class="notice">No user accounts yet.</div>'; return; }
+
+    /* Ad counts per seller, all statuses, one light query. */
+    var counts = {};
+    try {
+      var lr = await client.from('listings').select('seller_id,status').limit(5000);
+      (lr.data || []).forEach(function (r) {
+        if (!r.seller_id) return;
+        var c = counts[r.seller_id] || (counts[r.seller_id] = { total: 0, live: 0, pending: 0, sold: 0 });
+        c.total++;
+        if (r.status === 'active') c.live++;
+        else if (r.status === 'pending') c.pending++;
+        else if (r.status === 'sold') c.sold++;
+      });
+    } catch (e) {}
+
+    /* Current package per buyer: best status wins (Active >
+       Expiring soon > Pending > Expired); latest date breaks ties. */
+    var rank = { Active: 0, 'Expiring soon': 1, Pending: 2, Expired: 3 };
+    var pkgBy = {}, pkgCount = {};
+    try {
+      var or2 = await client.from('orders').select('buyer_id,package,status,expires_at,created_at').not('buyer_id', 'is', null).limit(1000);
+      (or2.data || []).forEach(function (o) {
+        if (!o.buyer_id) return;
+        pkgCount[o.buyer_id] = (pkgCount[o.buyer_id] || 0) + 1;
+        var cur = pkgBy[o.buyer_id];
+        if (!cur) { pkgBy[o.buyer_id] = o; return; }
+        var ro = (rank[o.status] != null ? rank[o.status] : 9), rc = (rank[cur.status] != null ? rank[cur.status] : 9);
+        if (ro < rc || (ro === rc && String(o.expires_at || o.created_at || '') > String(cur.expires_at || cur.created_at || ''))) pkgBy[o.buyer_id] = o;
+      });
+    } catch (e) {}
+
+    box.innerHTML = profiles.map(function (p) {
+      var c = counts[p.id] || { total: 0, live: 0, pending: 0, sold: 0 };
+      var pk = pkgBy[p.id];
+      var pkgLine = pk
+        ? esc(pk.package || 'Package') + ' ' + pillForOrder(pk.status) + (pk.expires_at ? ' · expires ' + fullDate(pk.expires_at) : '') + ((pkgCount[p.id] || 0) > 1 ? ' · +' + (pkgCount[p.id] - 1) + ' more' : '')
+        : 'No package';
+      var isSelf = !!(me && me.id === p.id);
+      var delBtn = (isSelf || p.is_admin)
+        ? ''
+        : '<div class="acts"><button class="btn gho danger" data-cf-user-del="' + esc(p.id) + '">Delete</button></div>';
+      return '<div class="lcard"><div class="inf"><div class="t">' + esc(p.display_name || p.email || p.id) +
+        ' <span class="pill ' + (p.role === 'advertiser' ? 'live' : 'pause') + '">' + esc(p.role === 'advertiser' ? 'Advertiser' : 'Private') + '</span>' +
+        (p.is_admin ? ' <span class="pill pend">Admin</span>' : '') + (isSelf ? ' <span class="pill pend">You</span>' : '') + '</div>' +
+        '<div class="s">' + esc(p.email || '') + (p.created_at ? ' · joined ' + fullDate(p.created_at) : '') + '</div>' +
+        '<div class="s">Ads: <b>' + c.total + '</b> posted · ' + c.live + ' live · ' + c.pending + ' pending · ' + c.sold + ' sold</div>' +
+        '<div class="s">Package: ' + pkgLine + '</div></div>' + delBtn + '</div>';
+    }).join('');
+  }
+
+  /* Reported ads (Oct 31, 2026): open reports grouped by ad, with
+     who reported it, why, and when. Martin's ruling: a report only
+     flags; at 3 open reports from different users the database
+     trigger auto-pauses the ad (status 'hidden'). From here the
+     admin restores (ad live again + reports closed as actioned),
+     dismisses (reports closed, ad untouched), or deletes the ad
+     (the existing two-tap handler; its reports cascade away).
+     Needs supabase/cf-reports-migration.sql — until it runs, this
+     reads as unavailable and the tab badge stays empty. */
+  async function renderAdminReports(client) {
+    var box = el('adminReportsList');
+    if (!box) return;
+    box.innerHTML = '<div class="notice">Loading reports…</div>';
+    var reps = [];
+    try {
+      var rr = await client.from('listing_reports')
+        .select('id,listing_id,reporter_id,reason,details,created_at')
+        .eq('status', 'open').order('created_at', { ascending: false }).limit(200);
+      if (rr && rr.data) reps = rr.data;
+      if (rr && rr.error) throw rr.error;
+    } catch (e) {
+      box.innerHTML = '<div class="notice">Reports unavailable — run supabase/cf-reports-migration.sql in the SQL Editor first.</div>';
+      setTabBadge('atabNReports', 0, false);
+      return;
+    }
+    if (!reps.length) {
+      box.innerHTML = '<div class="notice">No open reports. Clean streets.</div>';
+      setTabBadge('atabNReports', 0, false);
+      return;
+    }
+    var byListing = {}, order = [];
+    reps.forEach(function (r) {
+      if (!byListing[r.listing_id]) { byListing[r.listing_id] = []; order.push(r.listing_id); }
+      byListing[r.listing_id].push(r);
+    });
+    setTabBadge('atabNReports', order.length, false);
+    var adsById = {}, usersById = {};
+    try {
+      var ar = await client.from('listings').select('id,title,price,status,seller_id').in('id', order);
+      (ar.data || []).forEach(function (a) { adsById[a.id] = a; });
+      var uids = reps.map(function (r) { return r.reporter_id; }).filter(Boolean);
+      if (uids.length) {
+        var ur = await client.from('profiles').select('id,display_name,email').in('id', uids);
+        (ur.data || []).forEach(function (u) { usersById[u.id] = u; });
+      }
+    } catch (e) {}
+    box.innerHTML = order.map(function (lid) {
+      var a = adsById[lid] || {};
+      var list = byListing[lid];
+      var lines = list.map(function (r) {
+        var u = usersById[r.reporter_id] || {};
+        return '<div class="s">' + esc(r.reason || 'Other') + ' — ' + esc(u.display_name || u.email || 'user') + ' · ' + shortDate(r.created_at) +
+          (r.details ? '<br>' + esc(r.details) : '') + '</div>';
+      }).join('');
+      var paused = a.status === 'hidden';
+      return '<div class="lcard"><div class="inf"><div class="t">' + esc(a.title || 'Ad') + ' ' + (a.status ? pillFor(a.status) : '') +
+        ' <span class="pill rej">' + list.length + ' report' + (list.length === 1 ? '' : 's') + '</span></div>' +
+        '<div class="p">' + (typeof a.price === 'number' ? money(a.price) : '') + (paused ? ' · auto-paused at 3 reports' : '') + '</div>' + lines + '</div>' +
+        '<div class="acts">' +
+        (paused ? '<button class="btn pri" data-cf-report-restore="' + esc(lid) + '">Restore ad</button>' : '') +
+        '<button class="btn gho" data-cf-report-dismiss="' + esc(lid) + '">Dismiss reports</button>' +
+        '<button class="btn gho danger" data-cf-del="' + esc(lid) + '">Delete ad</button></div></div>';
+    }).join('');
+  }
+
+  /* Report actions: restore (ad back live + reports closed as
+     actioned) and dismiss (reports closed, ad untouched). Delete
+     reuses the existing two-tap data-cf-del handler. */
+  document.addEventListener('click', async function (e) {
+    var rs = e.target && e.target.closest ? e.target.closest('[data-cf-report-restore]') : null;
+    var ds = e.target && e.target.closest ? e.target.closest('[data-cf-report-dismiss]') : null;
+    if (!rs && !ds) return;
+    var client = getClient();
+    if (!client) return;
+    var lid = (rs || ds).dataset.cfReportRestore || (rs || ds).dataset.cfReportDismiss;
+    try {
+      if (rs) {
+        var up = await client.from('listings').update({ status: 'active' }).eq('id', lid);
+        if (up.error) throw up.error;
+        var cl = await client.from('listing_reports').update({ status: 'actioned' }).eq('listing_id', lid).eq('status', 'open');
+        if (cl.error) throw cl.error;
+        try { if (typeof toast === 'function') toast('Ad restored — live again, reports closed'); } catch (e2) {}
+      } else {
+        var cl2 = await client.from('listing_reports').update({ status: 'dismissed' }).eq('listing_id', lid).eq('status', 'open');
+        if (cl2.error) throw cl2.error;
+        try { if (typeof toast === 'function') toast('Reports dismissed — ad left as-is'); } catch (e3) {}
+      }
+      refresh();
+    } catch (err) {
+      try { if (typeof toast === 'function') toast('Report action failed: ' + (err.message || err)); } catch (e4) {}
+    }
+  });
+
+  async function renderAdmin(client) {
+    /* Site pause switch (admin only): read the single site_settings
+       row, show its state, and let the admin flip it. Until the
+       pause SQL runs, the read fails and the box says so — the
+       rest of Admin still works. */
+    try {
+      var ps = await client.from('site_settings').select('paused,paused_note').eq('id', 1).maybeSingle();
+      var paused = !!(ps && ps.data && ps.data.paused);
+      var st = el('sitePauseStatus'), tg = document.querySelector('[data-cf-pause-toggle]');
+      if (st) st.textContent = paused ? 'PAUSED — new ads, boosts, and packages are off for non-admins. Browsing is still open.' : 'Live — site is not paused.';
+      if (tg) { tg.textContent = paused ? 'Unpause site' : 'Pause site'; tg.dataset.cfPauseNext = paused ? 'false' : 'true'; }
+    } catch (e) {
+      var st2 = el('sitePauseStatus');
+      if (st2) st2.textContent = 'Pause status unavailable — run supabase/cf-site-pause-migration.sql first.';
+    }
+    /* Total users count — ADMIN ONLY. Runs inside renderAdmin, which
+       only runs for admins, and the box lives in the admin section
+       (hidden for everyone else). Profiles are auto-created on
+       signup, so the profiles count = total users. */
+    try {
+      var cnt = await client.from('profiles').select('id', { count: 'exact', head: true });
+      var uc = el('adminUserCount');
+      if (uc) uc.textContent = (cnt && !cnt.error && typeof cnt.count === 'number') ? String(cnt.count) : 'Unavailable';
+      if (cnt && !cnt.error && typeof cnt.count === 'number') setTabBadge('atabNUsers', cnt.count, true);
+      var ovu = el('ovUsers');
+      if (ovu) ovu.textContent = (cnt && !cnt.error && typeof cnt.count === 'number') ? String(cnt.count) : '—';
+    } catch (e3) {
+      var uc2 = el('adminUserCount');
+      if (uc2) uc2.textContent = 'Unavailable';
+    }
+
+    /* Site overview counts (admin only): exact totals for the top
+       strip — total ads, pending ads, pending packages (orders in
+       'Pending'). Count-only queries, so the numbers stay exact
+       even where the lists below cap their rows. */
+    try {
+      setOv('ovAds', await client.from('listings').select('id', { count: 'exact', head: true }), false);
+      setOv('ovPendingAds', await client.from('listings').select('id', { count: 'exact', head: true }).eq('status', 'pending'), true);
+      setOv('ovPendingOrders', await client.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'Pending'), true);
+    } catch (e) {}
+
+    /* Waitlist counter (Nov 3, 2026): today / this week / total from
+       waitlist_signups, Toronto day boundaries (week starts Monday).
+       Admin-only end to end: this runs inside renderAdmin and the
+       table's SELECT policy is is_admin — the numbers never appear
+       anywhere public (standing stats-privacy rule). Fails soft to
+       dashes if the cf-waitlist-signups migration has not run. */
+    try {
+      var wlTotal = await client.from('waitlist_signups').select('id', { count: 'exact', head: true });
+      setOv('ovWaitlist', wlTotal, false);
+      var wlT = await client.from('waitlist_signups').select('id', { count: 'exact', head: true }).gte('created_at', torontoTodayStart());
+      var wlW = await client.from('waitlist_signups').select('id', { count: 'exact', head: true }).gte('created_at', torontoWeekStart());
+      var wlLbl = el('ovWaitlistLabel');
+      if (wlLbl) wlLbl.textContent = 'Waitlist signups · ' + ((wlT && !wlT.error && typeof wlT.count === 'number') ? wlT.count : '—') + ' today · ' + ((wlW && !wlW.error && typeof wlW.count === 'number') ? wlW.count : '—') + ' this week';
+    } catch (e) {}
+
+    try { await renderAdminWaitlist(client); } catch (e) {}
+    try { await renderAdminUsers(client); } catch (e) {}
+    try { await renderAdminReports(client); } catch (e) {}
+
+    var adsList = el('adminAdsList'), ordersList = el('adminOrdersList'), expList = el('adminExpiringList');
+    if (adsList) adsList.innerHTML = '<div class="notice">Loading pending ads…</div>';
+    if (ordersList) ordersList.innerHTML = '<div class="notice">Loading orders…</div>';
+
+    /* Pending ads (needs the step-4 admin read policy; without it this
+       returns [] and the hint below explains why). */
+    var pending = [];
+    try {
+      var pr = await client.from('listings')
+        .select('id,title,description,price,category,location,status,photo_url,created_at,seller_id,tags')
+        .eq('status', 'pending').order('created_at', { ascending: true }).limit(100);
+      if (pr && pr.data) pending = pr.data;
+    } catch (e) {}
+    /* Multi-photo (v1.1): every pending ad's photos, ordered by
+       position, so moderation sees ALL images, not just the cover.
+       Falls back to the cover alone for ads posted before the
+       multi-photo migration (no listing_photos rows). */
+    var photosByListing = {};
+    try {
+      var pids = pending.map(function (x) { return x.id; }).filter(Boolean);
+      if (pids.length) {
+        var phr = await client.from('listing_photos')
+          .select('listing_id,photo_url,position')
+          .in('listing_id', pids).order('position', { ascending: true });
+        (phr.data || []).forEach(function (p) {
+          if (!photosByListing[p.listing_id]) photosByListing[p.listing_id] = [];
+          if (p.photo_url) photosByListing[p.listing_id].push(p.photo_url);
+        });
+      }
+    } catch (e) {}
+    if (pending.length) {
+      var sellerIds = pending.map(function (x) { return x.seller_id; }).filter(Boolean);
+      var sellersById = {};
+      try {
+        var sr = await client.from('profiles').select('id,display_name,email').in('id', sellerIds);
+        (sr.data || []).forEach(function (r) { sellersById[r.id] = r; });
+      } catch (e) {}
+      adsList.innerHTML = pending.map(function (x) {
+        var s = sellersById[x.seller_id] || {};
+        var desc = (x.description || '').trim();
+        var photos = photosByListing[x.id] || (x.photo_url ? [x.photo_url] : []);
+        var strip = photos.length > 1
+          ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + photos.map(function (p) {
+              return '<img src="' + esc(p) + '" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">';
+            }).join('') + '</div>'
+          : '';
+        return '<div class="lcard">' +
+          (x.photo_url ? '<img src="' + esc(x.photo_url) + '" alt="">' : '<div class="ph">&#128722;</div>') +
+          '<div class="inf"><div class="t">' + esc(x.title) + ' ' + pillFor('pending') + '</div>' +
+          '<div class="p">' + money(x.price) + '</div>' +
+          '<div class="s">' + esc(x.category || '') + ' · ' + esc(x.location || '') + ' · seller ' + esc(s.display_name || s.email || x.seller_id || '') + ' · ' + shortDate(x.created_at) + '</div>' +
+          ((x.tags && x.tags.length) ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + x.tags.map(function (tg) {
+            return '<span style="border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:12px">#' + esc(tg) + ' <button type="button" data-cf-tag-remove="' + esc(x.id) + '|' + esc(tg) + '" title="Remove this tag" style="border:0;background:none;cursor:pointer;color:var(--mu)">×</button></span>';
+          }).join('') + '</div>' : '') +
+          strip +
+          (desc ? '<div style="margin-top:8px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word">' + esc(desc) + '</div>'
+                : '<div style="margin-top:8px;font-size:13px;color:var(--mu)">No description provided.</div>') + '</div>' +
+          '<div class="acts"><div style="margin-bottom:6px"><select data-cf-reject-reason="' + esc(x.id) + '" aria-label="Reject reason" style="width:100%;margin-bottom:4px;padding:6px;border:1px solid var(--line);border-radius:8px">' +
+          '<option value="Wrong category — please post a new ad under Services">Wrong category — post a new ad under Services</option>' +
+          '<option value="Wrong category — please post a new ad in the correct category">Wrong category — correct category</option>' +
+          '<option value="Photos or description missing or unclear">Photos / description unclear</option>' +
+          '<option value="Prohibited item">Prohibited item</option>' +
+          '<option value="Duplicate ad">Duplicate ad</option></select>' +
+          '<input data-cf-reject-custom="' + esc(x.id) + '" placeholder="Or type a custom reason…" style="width:100%;padding:6px;border:1px solid var(--line);border-radius:8px"></div>' +
+          '<button class="btn pri" data-cf-approve="' + esc(x.id) + '">Approve</button>' +
+          '<button class="btn gho danger" data-cf-reject="' + esc(x.id) + '">Reject</button></div></div>';
+      }).join('');
+    } else {
+      adsList.innerHTML = '<div class="notice">No ads awaiting approval. If you know a pending ad exists and this stays empty, the step-4 SQL has not been run yet (see the note below).</div>';
+    }
+
+    setTabBadge('atabNApprovals', pending.length, false);
+
+    /* All ads (admin takedowns): every seller's ads, all
+       statuses, newest first — not just pending, not just own.
+       Uses the step-4 admin read policy; Delete reuses the
+       existing two-tap data-cf-del handler (admin delete
+       policy), which refreshes the dashboard after. */
+    var allAdsList = el('adminAllAdsList');
+    if (allAdsList) {
+      allAdsList.innerHTML = '<div class="notice">Loading all ads…</div>';
+      try {
+        var ar2 = await client.from('listings')
+          .select('id,title,price,category,location,status,created_at,seller_id')
+          .order('created_at', { ascending: false }).limit(100);
+        var allAds = (ar2 && ar2.data) || [];
+        if (!allAds.length) {
+          allAdsList.innerHTML = '<div class="notice">No ads on file.</div>';
+        } else {
+          var aIds = allAds.map(function (x) { return x.seller_id; }).filter(Boolean);
+          var aSellers = {};
+          try {
+            var asr = await client.from('profiles').select('id,display_name,email').in('id', aIds);
+            (asr.data || []).forEach(function (r) { aSellers[r.id] = r; });
+          } catch (e) {}
+          allAdsList.innerHTML = allAds.map(function (x) {
+            var s2 = aSellers[x.seller_id] || {};
+            return '<div class="lcard"><div class="inf"><div class="t">' + esc(x.title) + ' ' + pillFor(x.status) + '</div>' +
+              '<div class="p">' + money(x.price) + '</div>' +
+              '<div class="s">' + esc(s2.display_name || s2.email || x.seller_id || '') + ' · ' + esc(x.category || '') + ' · ' + esc(x.location || '') + ' · ' + shortDate(x.created_at) + '</div></div>' +
+              '<div class="acts"><button class="btn gho danger" data-cf-del="' + esc(x.id) + '">Delete</button></div></div>';
+          }).join('');
+        }
+      } catch (e) {
+        allAdsList.innerHTML = '<div class="notice">Could not load all ads.</div>';
+      }
+    }
+
+    /* All orders, newest first. */
+    var allOrders = [];
+    try {
+      var orr = await client.from('orders')
+        .select('id,order_number,business_name,package,amount,buyer_name,buyer_email,buyer_phone,status,expires_at,created_at,term')
+        .order('created_at', { ascending: false }).limit(100);
+      if (orr && orr.data) allOrders = orr.data;
+    } catch (e) {}
+    if (!allOrders.length) {
+      if (ordersList) ordersList.innerHTML = '<div class="notice">No orders yet.</div>';
+    } else {
+      if (ordersList) {
+        ordersList.innerHTML = allOrders.map(function (o) {
+          return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.business_name || '') + ' ' + pillForOrder(o.status) + '</div>' +
+            '<div class="p">' + money(o.amount) + ' · ' + esc(o.package || '') + '</div>' +
+            '<div class="s">' + esc(o.buyer_name || '') + (o.buyer_email ? ' · ' + esc(o.buyer_email) : '') + (o.buyer_phone ? ' · ' + esc(o.buyer_phone) : '') +
+            ' · ordered ' + fullDate(o.created_at) + (o.expires_at ? ' · expires ' + fullDate(o.expires_at) : '') + orderTermSuffix(o) + '</div></div>' +
+            '<div class="acts"><button class="btn pri" data-cf-order-activate="' + esc(o.id) + '">Activate · 30 days</button>' +
+            '<button class="btn gho" data-cf-order-soon="' + esc(o.id) + '">Expiring soon</button>' +
+            '<button class="btn gho danger" data-cf-order-expire="' + esc(o.id) + '">Expire</button></div></div>';
+        }).join('');
+      }
+    }
+
+    /* Expiring soon, computed: Active orders expiring within 3 days. */
+    if (expList) {
+      var soon = allOrders.filter(function (o) {
+        if (o.status !== 'Active' || !o.expires_at) return false;
+        var ms = new Date(o.expires_at).getTime() - Date.now();
+        return ms > 0 && ms <= 3 * 24 * 3600 * 1000;
+      });
+      expList.innerHTML = soon.length
+        ? soon.map(function (o) {
+            return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.business_name || '') + ' ' + pillForOrder(o.status) + '</div>' +
+              '<div class="s">Expires ' + fullDate(o.expires_at) + ' · ' + esc(o.package || '') + ' · ' + money(o.amount) + '</div></div></div>';
+          }).join('')
+        : '<div class="notice">Nothing expiring within 3 days.</div>';
+    }
+
+    setTabBadge('atabNOrders', allOrders.filter(function (o) { return o.status === 'Pending'; }).length, false);
+
+    /* Step 5 Boost admin lists — mirrors the orders queue exactly.
+       Pending boosts (Activate · 7 days), active boosts (Expire),
+       and boosts expiring within 3 days. Titles + buyer names are
+       resolved the same way as the pending-ads queue. Without the
+       step-5 SQL these read [] and the lists say so. */
+    var bList = el('adminBoostsList'), bActiveList = el('adminBoostsActiveList'), bExpList = el('adminBoostsExpiringList');
+    if (bList) bList.innerHTML = '<div class="notice">Loading boosts…</div>';
+    var allBoosts = [];
+    try {
+      var br2 = await client.from('boosts')
+        .select('id,listing_id,buyer_id,amount,payment_method,status,payment_ref,expires_at,activated_at,created_at')
+        .order('created_at', { ascending: false }).limit(100);
+      if (br2 && br2.data) allBoosts = br2.data;
+    } catch (e) {}
+    var boostTitles = {}, boostBuyers = {};
+    try {
+      var blids = allBoosts.map(function (b) { return b.listing_id; }).filter(Boolean);
+      if (blids.length) {
+        var tr = await client.from('listings').select('id,title').in('id', blids);
+        (tr.data || []).forEach(function (r) { boostTitles[r.id] = r.title; });
+      }
+      var bbids = allBoosts.map(function (b) { return b.buyer_id; }).filter(Boolean);
+      if (bbids.length) {
+        var bur = await client.from('profiles').select('id,display_name,email').in('id', bbids);
+        (bur.data || []).forEach(function (r) { boostBuyers[r.id] = r; });
+      }
+    } catch (e) {}
+    function boostCard(b, acts) {
+      var buyer = boostBuyers[b.buyer_id] || {};
+      return '<div class="lcard"><div class="inf"><div class="t">' + esc(b.payment_ref || 'Boost') + ' · ' + esc(boostTitles[b.listing_id] || 'Ad') + ' ' + pillForOrder(b.status) + '</div>' +
+        '<div class="p">$' + Number(b.amount).toFixed(2) + ' · ' + (b.payment_method === 'etransfer' ? 'Interac e-Transfer' : 'Card') + '</div>' +
+        '<div class="s">' + esc(buyer.display_name || buyer.email || '') +
+        ' · reserved ' + fullDate(b.created_at) +
+        (b.activated_at ? ' · activated ' + fullDate(b.activated_at) : '') +
+        (b.expires_at ? ' · expires ' + fullDate(b.expires_at) : '') + '</div></div>' +
+        (acts || '') + '</div>';
+    }
+    var pendBoosts = allBoosts.filter(function (b) { return b.status === 'Pending'; });
+    if (bList) {
+      bList.innerHTML = pendBoosts.length
+        ? pendBoosts.map(function (b) {
+            return boostCard(b, '<div class="acts"><button class="btn pri" data-cf-boost-activate="' + esc(b.id) + '" data-cf-boost-listing="' + esc(b.listing_id) + '">Activate · 7 days</button></div>');
+          }).join('')
+        : '<div class="notice">No boosts awaiting activation.</div>';
+    }
+    setTabBadge('atabNBoosts', pendBoosts.length, false);
+    var actBoosts = allBoosts.filter(function (b) { return b.status === 'Active'; });
+    if (bActiveList) {
+      bActiveList.innerHTML = actBoosts.length
+        ? actBoosts.map(function (b) {
+            var expMs = b.expires_at ? new Date(b.expires_at).getTime() - Date.now() : 0;
+            var flag = (b.expires_at && expMs > 0 && expMs <= 3 * 24 * 3600 * 1000) ? ' <span class="pill pend">Expiring soon</span>' : '';
+            return boostCard(b, '<div class="acts">' + flag + '<button class="btn gho danger" data-cf-boost-expire="' + esc(b.id) + '" data-cf-boost-listing="' + esc(b.listing_id) + '">Expire</button></div>');
+          }).join('')
+        : '<div class="notice">No active boosts.</div>';
+    }
+    if (bExpList) {
+      var soonBoosts = actBoosts.filter(function (b) {
+        if (!b.expires_at) return false;
+        var ms = new Date(b.expires_at).getTime() - Date.now();
+        return ms > 0 && ms <= 3 * 24 * 3600 * 1000;
+      });
+      bExpList.innerHTML = soonBoosts.length
+        ? soonBoosts.map(function (b) {
+            return '<div class="lcard"><div class="inf"><div class="t">' + esc(b.payment_ref || 'Boost') + ' · ' + esc(boostTitles[b.listing_id] || 'Ad') + ' ' + pillForOrder(b.status) + '</div>' +
+              '<div class="s">Expires ' + fullDate(b.expires_at) + ' · $' + Number(b.amount).toFixed(2) + '</div></div></div>';
+          }).join('')
+        : '<div class="notice">Nothing expiring within 3 days.</div>';
+    }
+  }
+
+  /* Delegated actions: own-listing delete + all admin actions. */
+  document.addEventListener('click', async function (e) {
+    var pauseBtn = e.target.closest ? e.target.closest('[data-cf-pause-toggle]') : null;
+    if (pauseBtn) {
+      var next = pauseBtn.dataset.cfPauseNext === 'true';
+      try {
+        var upd = await getClient().from('site_settings').update({ paused: next, updated_at: new Date().toISOString() }).eq('id', 1);
+        if (upd.error) throw upd.error;
+        var st3 = el('sitePauseStatus');
+        if (st3) st3.textContent = next ? 'PAUSED — new ads, boosts, and packages are off for non-admins. Browsing is still open.' : 'Live — site is not paused.';
+        pauseBtn.textContent = next ? 'Unpause site' : 'Pause site';
+        pauseBtn.dataset.cfPauseNext = next ? 'false' : 'true';
+      } catch (err2) { alert('Could not flip the pause switch: ' + (err2 && err2.message ? err2.message : 'unknown error') + ' — run supabase/cf-site-pause-migration.sql first.'); }
+      return;
+    }
+    var client = getClient();
+    if (!client) return;
+    /* Tags (Oct 29): admin strips a bad tag from a pending ad — the
+       × on a tag chip. Uses the admin UPDATE policy; the row stays
+       pending, only that one tag is removed. Dashboard refreshes. */
+    var tagRm = e.target.closest ? e.target.closest('[data-cf-tag-remove]') : null;
+    if (tagRm) {
+      var parts = String(tagRm.dataset.cfTagRemove || '').split('|');
+      var tagId = parts[0], tagVal = parts.slice(1).join('|');
+      try {
+        var cur = await client.from('listings').select('tags').eq('id', tagId).maybeSingle();
+        var kept = ((cur && cur.data && cur.data.tags) || []).filter(function (tg) { return tg !== tagVal; });
+        var updT = await client.from('listings').update({ tags: kept }).eq('id', tagId);
+        if (updT.error) { say('Could not remove tag: ' + updT.error.message); return; }
+        say('Tag removed'); refresh();
+      } catch (errT) { say('Could not remove tag.'); }
+      return;
+    }
+    var sold = e.target.closest ? e.target.closest('[data-cf-sold]') : null;
+    if (sold) {
+      if (!sold.dataset.armed) {
+        sold.dataset.armed = '1'; sold.textContent = 'Sold? Confirm';
+        setTimeout(function () { if (sold.isConnected) { delete sold.dataset.armed; sold.textContent = 'Mark sold'; } }, 3000);
+        return;
+      }
+      /* Sold badge (Oct 29, Martin: 14 days, dealers show off):
+         stamp sold_at so seller.html can expire the public badge
+         after 14 days. If cf-sold-at-migration.sql has not run
+         yet, the column is missing and this update errors — fall
+         back to status-only so Mark sold never breaks, and
+         seller.html treats a sold row with no sold_at as still
+         in-window. Dashboard forever: the row stays in My ads
+         with the Sold pill, whatever the public window does. */
+      client.from('listings').update({ status: 'sold', sold_at: new Date().toISOString() }).eq('id', sold.dataset.cfSold).then(function (res) {
+        if (res.error && /sold_at/i.test(res.error.message || '')) {
+          return client.from('listings').update({ status: 'sold' }).eq('id', sold.dataset.cfSold);
+        }
+        return res;
+      }).then(function (res) {
+        if (res && res.error) { say('Could not mark sold: ' + res.error.message); return; }
+        say('Marked as sold'); refresh();
+      });
+      return;
+    }
+    var del = e.target.closest ? e.target.closest('[data-cf-del]') : null;
+    if (del) {
+      if (!del.dataset.armed) {
+        del.dataset.armed = '1'; del.textContent = 'Confirm?';
+        setTimeout(function () { if (del.isConnected) { delete del.dataset.armed; del.textContent = 'Delete'; } }, 3000);
+        return;
+      }
+      var id = del.dataset.cfDel;
+      /* Best-effort storage cleanup: collect this ad's photo objects
+         BEFORE deleting the row (CASCADE removes the photo rows, so
+         their URLs would be gone after). Paths are derived from the
+         public URLs (everything after '/listing-photos/'). If this
+         collection fails, the row delete still proceeds — orphaned
+         objects are cosmetic, the ad itself is gone. Note: storage
+         deletes only succeed for objects the deleter owns
+         (photos_owner_delete policy), so an admin deleting someone
+         else's ad leaves its objects behind — a known gap. */
+      var cleanupPaths = [];
+      try {
+        var lr = await client.from('listings').select('photo_url').eq('id', id).maybeSingle();
+        var pr2 = await client.from('listing_photos').select('photo_url').eq('listing_id', id);
+        var urls = [];
+        if (lr && lr.data && lr.data.photo_url) urls.push(lr.data.photo_url);
+        (pr2.data || []).forEach(function (r) { if (r.photo_url) urls.push(r.photo_url); });
+        urls.forEach(function (u) {
+          var marker = '/listing-photos/';
+          var idx = String(u).indexOf(marker);
+          if (idx !== -1) {
+            var p = String(u).slice(idx + marker.length).split('?')[0];
+            try { p = decodeURIComponent(p); } catch (e2) {}
+            if (p && cleanupPaths.indexOf(p) === -1) cleanupPaths.push(p);
+          }
+        });
+      } catch (e) {}
+      client.from('listings').delete().eq('id', id).then(function (res) {
+        if (res.error) { say('Could not delete: ' + res.error.message); return; }
+        if (cleanupPaths.length) {
+          client.storage.from('listing-photos').remove(cleanupPaths).catch(function () {});
+        }
+        say('Ad deleted'); refresh();
+      });
+      return;
+    }
+    /* Admin -> Users: permanent account delete. Two-tap Confirm,
+       same arming pattern as the ad delete. The real deletion runs
+       in the cf-admin-delete-user Edge Function — it verifies the
+       caller is an admin server-side and holds the service key;
+       this handler only passes the target id + session token. */
+    var uDel = e.target.closest ? e.target.closest('[data-cf-user-del]') : null;
+    if (uDel) {
+      if (!uDel.dataset.armed) {
+        uDel.dataset.armed = '1'; uDel.textContent = 'Confirm?';
+        setTimeout(function () { if (uDel.isConnected) { delete uDel.dataset.armed; uDel.textContent = 'Delete'; } }, 3000);
+        return;
+      }
+      var uid = uDel.dataset.cfUserDel;
+      uDel.disabled = true; uDel.textContent = 'Deleting…';
+      try {
+        var sess = await client.auth.getSession();
+        var tok = sess && sess.data && sess.data.session && sess.data.session.access_token;
+        if (!tok) throw new Error('no session');
+        var resp = await fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/cf-admin-delete-user', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+          body: JSON.stringify({ user_id: uid })
+        });
+        var out = await resp.json().catch(function () { return {}; });
+        if (!resp.ok || !out.ok) throw new Error(out.error || ('HTTP ' + resp.status));
+        say('Account deleted'); refresh();
+      } catch (err) {
+        say('Could not delete account: ' + (err && err.message ? err.message : 'unknown error'));
+        uDel.disabled = false; uDel.textContent = 'Delete'; delete uDel.dataset.armed;
+      }
+      return;
+    }
+    /* My orders / My boosts — Pending-only delete, own rows only.
+       Two-tap confirm, same pattern as the ad delete. The .eq('status',
+       'Pending') guard + the SQL policy (own row + Pending only) mean
+       an Active order or boost can never be deleted this way — paid
+       rows stay as the payment record. Pending orders have no live
+       package yet, and Pending boosts have no pin yet, so deleting
+       them orphans nothing (listings.order_id is ON DELETE SET NULL
+       as a backstop). */
+    var oDel = e.target.closest ? e.target.closest('[data-cf-order-del]') : null;
+    var bDel = e.target.closest ? e.target.closest('[data-cf-boost-del]') : null;
+    if (oDel || bDel) {
+      var btn = oDel || bDel;
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = '1'; btn.textContent = 'Confirm?';
+        setTimeout(function () { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = 'Delete'; } }, 3000);
+        return;
+      }
+      if (oDel) {
+        client.from('orders').delete().eq('id', oDel.dataset.cfOrderDel).eq('status', 'Pending').then(function (res) {
+          if (res.error) { say('Could not delete order: ' + res.error.message); return; }
+          say('Order deleted'); refresh();
+        });
+      } else {
+        client.from('boosts').delete().eq('id', bDel.dataset.cfBoostDel).eq('status', 'Pending').then(function (res) {
+          if (res.error) { say('Could not delete boost: ' + res.error.message); return; }
+          say('Boost deleted'); refresh();
+        });
+      }
+      return;
+    }
+    /* Step 5 Boost: open the mBoost modal for a REAL listing. The
+       page's demo openBoost(name) path is untouched: this handler
+       only runs for real cards (data-cf-boost), and it swaps the
+       modal into its real state — fake Pay button hidden, Interac
+       reserve button shown, honest note text. */
+    var bb = e.target.closest ? e.target.closest('[data-cf-boost]') : null;
+    if (bb) {
+      boostListing = { id: bb.dataset.cfBoost, title: bb.dataset.cfBoostTitle || 'This ad' };
+      var bf = el('boostFor'); if (bf) bf.textContent = boostListing.title;
+      var bform = el('boostForm'); if (bform) bform.classList.remove('hidden');
+      var bd2 = el('boostDone'); if (bd2) bd2.classList.add('hidden');
+      var rd2 = el('boostRealDone'); if (rd2) rd2.classList.add('hidden');
+      var fe2 = el('boostRealError'); if (fe2) { fe2.classList.add('hidden'); fe2.textContent = ''; }
+      var fakePay2 = el('boostFakePay'); if (fakePay2) fakePay2.style.display = 'none';
+      var note2 = el('boostPayNote'); if (note2) note2.textContent = 'Pay by card on Stripe, or reserve with Interac e-Transfer — Martin activates your boost, usually the same day';
+      var rp2 = el('boostRealPay');
+      if (rp2) { rp2.style.display = ''; rp2.disabled = false; rp2.textContent = 'Reserve with Interac e-Transfer · $2.99'; }
+      var cp2 = el('boostCardPay');
+      if (cp2) { cp2.style.display = stripeLinkReady() ? '' : 'none'; cp2.disabled = false; cp2.textContent = 'Pay by card · $2.99'; }
+      try { if (typeof openM === 'function') openM('mBoost'); } catch (e2) {}
+      return;
+    }
+    /* Step 5 Boost: Interac reserve. Inserts the Pending boosts row
+       (the database generates the BST code via the step-5 SQL
+       default) and shows the honest confirmation + Interac
+       instructions. If the BST code cannot be read back, the row is
+       rolled back and the real error is shown — a code-less Pending
+       boost is never left behind, because Martin could never match
+       its payment. No Stripe path exists here by design: while
+       BOOST_PAYMENT_LINK is a placeholder, no button may open it. */
+    var realPay = e.target.closest ? e.target.closest('#boostRealPay') : null;
+    if (realPay) {
+      if (!boostListing) {
+        /* Stale modal state (reopened without a real target): hand
+           the modal back to the page's demo flow, untouched. */
+        restoreBoostModalDemo();
+        try { if (typeof boostPay === 'function') boostPay(); } catch (e2) {}
+        return;
+      }
+      var user = await getUser(client);
+      if (!user) { say('Please log in again to reserve a boost.'); return; }
+      realPay.disabled = true;
+      var rpOrig = realPay.textContent; realPay.textContent = 'Reserving…';
+      var errEl = el('boostRealError');
+      if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+      try {
+        var ins = await client.from('boosts').insert([{
+          listing_id: boostListing.id, buyer_id: user.id,
+          amount: BOOST_PRICE, payment_method: 'etransfer', status: 'Pending'
+        }]).select('id').single();
+        if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
+        var codeRes = await client.from('boosts').select('payment_ref').eq('id', ins.data.id).maybeSingle();
+        var bst = codeRes && codeRes.data && codeRes.data.payment_ref;
+        if (codeRes.error || !bst) {
+          try { await client.from('boosts').delete().eq('id', ins.data.id); } catch (e2) {}
+          throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
+        }
+        var bform2 = el('boostForm'); if (bform2) bform2.classList.add('hidden');
+        var rdone = el('boostRealDone');
+        if (rdone) {
+          rdone.innerHTML = '<div class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div><h2>Payment sent — Martin activates your boost</h2>' +
+            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>' + esc(BOOST_ADMIN_EMAIL) + '</b> with <b>' + esc(bst) + '</b> in the message.<br>' +
+            'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
+            '<p class="sub">Boost ref: <b>' + esc(bst) + '</b> · Ad: ' + esc(boostListing.title) + '</p>' +
+            '<button class="btn dark" onclick="closeM(\'mBoost\')">Back to my listings</button>';
+          rdone.classList.remove('hidden');
+          try { playBoostSound(); } catch (e3) {}
+        }
+        boostListing = null;
+        realPay.disabled = false; realPay.textContent = rpOrig;
+        say('Boost reserved — ' + bst);
+        refresh();
+      } catch (err) {
+        realPay.disabled = false; realPay.textContent = rpOrig;
+        var rmsg = 'Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.');
+        if (errEl) { errEl.textContent = rmsg; errEl.classList.remove('hidden'); }
+        else say(rmsg);
+      }
+      return;
+    }
+    /* Step 5 Boost: card payment (Nov 30, 2026 — Phase 1 wiring).
+       Reserve-first, mirroring the Interac handler above and the
+       boost spec §1 step 3: insert the Pending boosts row
+       (payment_method 'stripe'), read back the DB-generated BST
+       code, then open the $2.99 Payment Link in a new tab with the
+       boosts ROW ID as ?client_reference_id= (the spec's match key
+       — the BST code is the human ref for the admin queue, the row
+       id is what Stripe carries). If the BST code cannot be read
+       back, the row is rolled back — a code-less Pending boost is
+       never left behind. The modal then shows the honest
+       "Payment sent" state; Martin activates by hand (Phase 1). */
+    var cardPay = e.target.closest ? e.target.closest('#boostCardPay') : null;
+    if (cardPay) {
+      if (!boostListing) {
+        /* Stale modal state (reopened without a real target): hand
+           the modal back to the page's demo flow, untouched. */
+        restoreBoostModalDemo();
+        try { if (typeof boostPay === 'function') boostPay(); } catch (e2) {}
+        return;
+      }
+      var user = await getUser(client);
+      if (!user) { say('Please log in again to boost.'); return; }
+      cardPay.disabled = true;
+      var cpOrig = cardPay.textContent; cardPay.textContent = 'Opening secure checkout…';
+      var errEl2 = el('boostRealError');
+      if (errEl2) { errEl2.classList.add('hidden'); errEl2.textContent = ''; }
+      try {
+        var ins2 = await client.from('boosts').insert([{
+          listing_id: boostListing.id, buyer_id: user.id,
+          amount: BOOST_PRICE, payment_method: 'stripe', status: 'Pending'
+        }]).select('id').single();
+        if (ins2.error || !ins2.data || !ins2.data.id) throw ins2.error || new Error('Could not reserve the boost.');
+        var boostId = ins2.data.id;
+        var codeRes2 = await client.from('boosts').select('payment_ref').eq('id', boostId).maybeSingle();
+        var bst2 = codeRes2 && codeRes2.data && codeRes2.data.payment_ref;
+        if (codeRes2.error || !bst2) {
+          try { await client.from('boosts').delete().eq('id', boostId); } catch (e3) {}
+          throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
+        }
+        var payUrl = BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(boostId);
+        var win2 = null;
+        try { win2 = window.open(payUrl, '_blank'); } catch (e4) {}
+        if (!win2) window.location.href = payUrl;
+        var bform3 = el('boostForm'); if (bform3) bform3.classList.add('hidden');
+        var rdone2 = el('boostRealDone');
+        if (rdone2) {
+          rdone2.innerHTML = '<div class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div><h2>Payment sent — Martin activates your boost</h2>' +
+            '<p>You paid by card on Stripe — if the payment went through, your boost is in the queue as <b>' + esc(bst2) + '</b>.<br>' +
+            'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
+            '<p class="sub">Boost ref: <b>' + esc(bst2) + '</b> · Ad: ' + esc(boostListing.title) + '</p>' +
+            '<p class="sub">If you closed the checkout without paying, nothing was charged — your boost stays Pending until paid.</p>' +
+            '<button class="btn dark" onclick="closeM(\'mBoost\')">Back to my listings</button>';
+          rdone2.classList.remove('hidden');
+          try { playBoostSound(); } catch (e5) {}
+        }
+        boostListing = null;
+        cardPay.disabled = false; cardPay.textContent = cpOrig;
+        say('Boost reserved — ' + bst2);
+        refresh();
+      } catch (err) {
+        cardPay.disabled = false; cardPay.textContent = cpOrig;
+        var cmsg = 'Could not open card checkout: ' + (err && err.message ? err.message : 'Something went wrong.');
+        if (errEl2) { errEl2.textContent = cmsg; errEl2.classList.remove('hidden'); }
+        else say(cmsg);
+      }
+      return;
+    }
+    var approve = e.target.closest ? e.target.closest('[data-cf-approve]') : null;
+    var reject = e.target.closest ? e.target.closest('[data-cf-reject]') : null;
+    var act = e.target.closest ? e.target.closest('[data-cf-order-activate]') : null;
+    var soon = e.target.closest ? e.target.closest('[data-cf-order-soon]') : null;
+    var exp = e.target.closest ? e.target.closest('[data-cf-order-expire]') : null;
+    var bAct = e.target.closest ? e.target.closest('[data-cf-boost-activate]') : null;
+    var bExp = e.target.closest ? e.target.closest('[data-cf-boost-expire]') : null;
+    var btn = approve || reject || act || soon || exp || bAct || bExp;
+    if (!btn) return;
+    btn.disabled = true;
+    var orig = btn.textContent; btn.textContent = 'Working…';
+    var done = function (ok, msg) {
+      btn.disabled = false; btn.textContent = orig;
+      say(msg);
+      if (ok) refresh();
+    };
+    if (approve) {
+      /* Approve clears any old reject reason — but if the
+         reject-reason SQL has not run yet, that column write fails,
+         so retry as a plain status update rather than blocking an
+         approval on a migration. */
+      client.from('listings').update({ status: 'active', rejection_reason: null }).eq('id', approve.dataset.cfApprove).then(function (res) {
+        if (res.error && res.error.message && res.error.message.indexOf('rejection_reason') !== -1) {
+          return client.from('listings').update({ status: 'active' }).eq('id', approve.dataset.cfApprove);
+        }
+        return res;
+      }).then(function (res) {
+        if (!res.error) notifyBuyer('notify-buyer-ad-live', { listing_id: approve.dataset.cfApprove });
+        done(!res.error, res.error ? 'Approve failed: ' + res.error.message + ' — run the step-4 SQL first?' : 'Ad approved — it is live now');
+      });
+    } else if (reject) {
+      /* Reject reason (Oct 29, option 1): custom text wins, else the
+         picked preset. The seller sees it on My ads next to
+         Rejected. Category is locked in the editor, so the wrong-
+         category presets say "post a NEW ad" — editing this one
+         cannot fix the category. */
+      var rId = reject.dataset.cfReject, rReason = '';
+      try {
+        var rSel = document.querySelector('[data-cf-reject-reason="' + rId + '"]');
+        var rCus = document.querySelector('[data-cf-reject-custom="' + rId + '"]');
+        rReason = (rCus && rCus.value.trim()) || (rSel && rSel.value) || '';
+      } catch (e) {}
+      client.from('listings').update({ status: 'rejected', rejection_reason: rReason || null }).eq('id', rId).then(function (res) {
+        done(!res.error, res.error ? 'Reject failed: ' + res.error.message + ' — run supabase/cf-reject-reason-migration.sql first?' : 'Ad rejected — reason sent to seller: ' + (rReason || 'none'));
+      });
+    } else if (act) {
+      var exp30 = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+      client.from('orders').update({ status: 'Active', expires_at: exp30 }).eq('id', act.dataset.cfOrderActivate).then(function (res) {
+        if (!res.error) notifyBuyer('notify-buyer-package-live', { order_id: act.dataset.cfOrderActivate });
+        done(!res.error, res.error ? 'Activate failed: ' + res.error.message : 'Order activated — live for 30 days');
+      });
+    } else if (soon) {
+      client.from('orders').update({ status: 'Expiring soon' }).eq('id', soon.dataset.cfOrderSoon).then(function (res) {
+        done(!res.error, res.error ? 'Update failed: ' + res.error.message : 'Order marked expiring soon');
+      });
+    } else if (exp) {
+      client.from('orders').update({ status: 'Expired' }).eq('id', exp.dataset.cfOrderExpire).then(function (res) {
+        done(!res.error, res.error ? 'Update failed: ' + res.error.message : 'Order marked expired');
+      });
+    } else if (bAct) {
+      (async function () {
+        try {
+          var listingId = bAct.dataset.cfBoostListing;
+          /* D2 re-boost extends: if another live boost exists for
+             this ad, the new 7 days run from the LATEST expiry, not
+             from now — no days lost. */
+          var base = Date.now();
+          try {
+            var ob = await client.from('boosts').select('expires_at').eq('listing_id', listingId).eq('status', 'Active');
+            (ob.data || []).forEach(function (r) {
+              var ms = new Date(r.expires_at).getTime();
+              if (ms > base) base = ms;
+            });
+          } catch (e2) {}
+          var nowIso = new Date().toISOString();
+          var newExp = new Date(base + BOOST_DAYS * 24 * 3600 * 1000).toISOString();
+          var up = await client.from('boosts').update({ status: 'Active', activated_at: nowIso, expires_at: newExp }).eq('id', bAct.dataset.cfBoostActivate);
+          if (up.error) { done(false, 'Activate failed: ' + up.error.message); return; }
+          /* listings.boosted is a cache flag only (the marketplace
+             pins from cf_effective_boosts, not the flag), so a flag
+             failure here is cosmetic and never blocks activation. */
+          try { await client.from('listings').update({ boosted: true }).eq('id', listingId); } catch (e2) {}
+          done(true, 'Boost activated — live for 7 days');
+        } catch (err) {
+          done(false, 'Activate failed: ' + (err && err.message ? err.message : 'Something went wrong.'));
+        }
+      })();
+    } else if (bExp) {
+      (async function () {
+        try {
+          var listingId2 = bExp.dataset.cfBoostListing;
+          var up2 = await client.from('boosts').update({ status: 'Expired' }).eq('id', bExp.dataset.cfBoostExpire);
+          if (up2.error) { done(false, 'Update failed: ' + up2.error.message); return; }
+          /* Clear the cache flag only when no other live boost
+             remains for this ad. */
+          try {
+            var ob2 = await client.from('boosts').select('expires_at').eq('listing_id', listingId2).eq('status', 'Active');
+            var stillLive = (ob2.data || []).some(function (r) { return new Date(r.expires_at).getTime() > Date.now(); });
+            if (!stillLive) await client.from('listings').update({ boosted: false }).eq('id', listingId2);
+          } catch (e2) {}
+          done(true, 'Boost expired');
+        } catch (err) {
+          done(false, 'Update failed: ' + (err && err.message ? err.message : 'Something went wrong.'));
+        }
+      })();
+    }
+  });
+
+  /* ============ Ad manager v1.3: real Edit + admin search ============ */
+
+  function dataUrlToBlob(dataUrl) {
+    try {
+      var parts = String(dataUrl).split(',');
+      var mime = (parts[0].match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+      var bin = atob(parts[1] || '');
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    } catch (e) { return null; }
+  }
+
+  function closeRealEditor() {
+    realEdit = null;
+    var save = el('edSave');
+    if (save) save.onclick = null; /* falls back to the demo saveEditor() */
+    var sub = el('edSub');
+    if (sub) sub.textContent = 'Changes go live instantly. Drafts auto-save.';
+    var cat = el('edCat');
+    if (cat) { cat.disabled = false; cat.style.opacity = ''; cat.style.background = ''; }
+  }
+
+  function photoTile(url, isCover, isNew, previewKey) {
+    var attrs = isNew ? ' data-preview="' + esc(previewKey) + '"' : ' data-url="' + esc(url) + '"';
+    return '<div class="ptile' + (isCover ? ' cover' : '') + '"' + attrs + '>' +
+      '<img src="' + esc(isNew ? previewKey : url) + '">' +
+      '<button class="star" title="Cover photo">&#9733;</button>' +
+      '<button class="rm" title="Remove photo">&times;</button></div>';
+  }
+
+  async function openRealEditor(id) {
+    var client = getClient();
+    if (!client) return;
+    var user = await getUser(client);
+    if (!user) { say('Please log in first.'); return; }
+    var lr = await client.from('listings')
+      .select('id,title,description,price,category,location,status,photo_url,seller_id,rejection_reason')
+      .eq('id', id).maybeSingle();
+    if (!lr || !lr.data) { say('Could not load that ad.'); return; }
+    var ad = lr.data;
+    if (String(ad.seller_id || '') !== String(user.id)) { say('That ad is not yours.'); return; }
+    if (['active', 'pending', 'rejected'].indexOf(ad.status) === -1) {
+      say('Only active, pending, or rejected ads can be edited — post a new ad for the rest.');
+      return;
+    }
+    var photos = [];
+    try {
+      var ph = await client.from('listing_photos')
+        .select('photo_url,position').eq('listing_id', id).order('position', { ascending: true });
+      (ph.data || []).forEach(function (p) { if (p.photo_url) photos.push(p.photo_url); });
+    } catch (e) {}
+    if (!photos.length && ad.photo_url) photos = [ad.photo_url];
+    var limit = 8;
+    try {
+      var pr = await client.from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (pr && pr.data && pr.data.role === 'advertiser') limit = 20;
+    } catch (e2) {}
+    realEdit = { id: id, uid: user.id, origUrls: photos.slice(), newFiles: {}, limit: limit };
+    var edTitle = el('edTitle'); if (edTitle) edTitle.textContent = 'Edit ad';
+    var edSub = el('edSub');
+    /* Rejected-editor guidance (Oct 29, best-solution build):
+       category is LOCKED here on purpose, so say so plainly and
+       point at the package + new post instead of a dead dropdown. */
+    if (edSub) {
+      if (ad.status === 'rejected' && /Services/.test(ad.rejection_reason || '')) {
+        edSub.innerHTML = 'Category stays as-is and cannot be changed here. Posting as a business? <a href="advertise.html">Get a services package</a>, then post a new ad under Services.';
+      } else if (ad.status === 'rejected') {
+        edSub.textContent = 'Category stays as-is and cannot be changed here. Post a new ad in the correct category instead.';
+      } else {
+        edSub.textContent = 'Saved edits go back for approval before they show again. Category stays as-is.';
+      }
+    }
+    var name = el('edName'); if (name) name.value = ad.title || '';
+    var price = el('edPrice'); if (price) price.value = ad.price == null ? '' : String(ad.price);
+    var desc = el('edDesc'); if (desc) desc.value = ad.description || '';
+    var loc = el('edLoc'); if (loc) loc.value = ad.location || '';
+    var cat = el('edCat');
+    if (cat) {
+      var hasOpt = false;
+      for (var ci = 0; ci < cat.options.length; ci++) {
+        if (cat.options[ci].text === ad.category || cat.options[ci].value === ad.category) { hasOpt = true; break; }
+      }
+      if (!hasOpt && ad.category) {
+        var opt = document.createElement('option');
+        opt.text = ad.category; opt.value = ad.category;
+        cat.appendChild(opt);
+      }
+      cat.value = ad.category || '';
+      cat.disabled = true;
+      /* Visibly locked, not just functionally locked — no more
+         tappable-looking dropdown that goes nowhere. */
+      cat.style.opacity = '0.6';
+      cat.style.background = '#f1f1f1';
+    }
+    var grid = el('pgrid');
+    if (grid) {
+      var tiles = photos.map(function (u, i) {
+        return photoTile(u, (ad.photo_url ? u === ad.photo_url : i === 0), false, null);
+      }).join('');
+      grid.innerHTML = tiles + '<div class="ptile add" title="Add photo" data-cf-add-photo>+</div>';
+    }
+    var save = el('edSave');
+    if (save) save.onclick = function () { realSave(); };
+    try { if (typeof openM === 'function') openM('mEditor'); } catch (e3) {}
+  }
+
+  async function realSave() {
+    if (!realEdit) { try { if (typeof saveEditor === 'function') saveEditor(); } catch (e) {} return; }
+    var client = getClient();
+    if (!client) return;
+    var st = realEdit;
+    var title = (el('edName') ? el('edName').value : '').trim();
+    var priceRaw = (el('edPrice') ? el('edPrice').value : '').replace(/[$,\s]/g, '');
+    var price = parseFloat(priceRaw);
+    if (!title) { say('Give the ad a title first.'); return; }
+    if (isNaN(price) || price < 0) { say('Enter a valid price.'); return; }
+    var grid = el('pgrid');
+    var tiles = grid ? grid.querySelectorAll('.ptile:not(.add)') : [];
+    var finalExisting = [];
+    var toUpload = [];
+    var cover = null;
+    for (var ti = 0; ti < tiles.length; ti++) {
+      var t = tiles[ti];
+      var isCover = t.classList.contains('cover');
+      if (t.dataset && t.dataset.url) {
+        finalExisting.push(t.dataset.url);
+        if (isCover) cover = t.dataset.url;
+      } else if (t.dataset && t.dataset.preview && st.newFiles[t.dataset.preview]) {
+        toUpload.push({ file: st.newFiles[t.dataset.preview], preview: t.dataset.preview });
+        if (isCover) cover = '__NEW__' + (toUpload.length - 1);
+      }
+    }
+    if (!tiles.length) cover = null;
+    var uploaded = [];
+    try {
+      for (var ui = 0; ui < toUpload.length; ui++) {
+        var blob = dataUrlToBlob(toUpload[ui].preview);
+        if (!blob) throw new Error('Could not read a new photo. Please pick it again.');
+        var path = st.uid + '/' + Date.now() + '-' + ui + '.jpg';
+        var up = await client.storage.from('listing-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (up.error) throw up.error;
+        var pub = client.storage.from('listing-photos').getPublicUrl(path);
+        var purl = pub && pub.data && pub.data.publicUrl ? pub.data.publicUrl : null;
+        if (!purl) throw new Error('Could not get a public link for a new photo.');
+        uploaded.push({ path: path, url: purl });
+      }
+    } catch (upErr) {
+      if (uploaded.length) {
+        try { await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; })); } catch (e2) {}
+      }
+      say('Could not save photos: ' + (upErr && upErr.message ? upErr.message : 'Something went wrong.'));
+      return;
+    }
+    var finalUrls = [];
+    for (var fi = 0; fi < tiles.length; fi++) {
+      var ft = tiles[fi];
+      if (ft.dataset && ft.dataset.url) finalUrls.push(ft.dataset.url);
+      else if (ft.dataset && ft.dataset.preview) {
+        var match = uploaded.filter(function (r) { return r.url; });
+        /* New tiles appear in tile order, same as toUpload/uploaded order. */
+        var slot = 0;
+        for (var sj = 0; sj < fi; sj++) {
+          var pt = tiles[sj];
+          if (pt.dataset && pt.dataset.preview) slot++;
+        }
+        if (match[slot]) finalUrls.push(match[slot].url);
+      }
+    }
+    finalUrls = finalUrls.filter(Boolean);
+    if (cover && String(cover).indexOf('__NEW__') === 0) {
+      var slotN = parseInt(String(cover).slice(7), 10);
+      cover = uploaded[slotN] ? uploaded[slotN].url : null;
+    }
+    if (!cover && finalUrls.length) cover = finalUrls[0];
+    var removed = st.origUrls.filter(function (u) { return finalUrls.indexOf(u) === -1; });
+    try {
+      if (removed.length) {
+        await client.from('listing_photos').delete().eq('listing_id', st.id).in('photo_url', removed);
+        var paths = [];
+        removed.forEach(function (u) {
+          var marker = '/listing-photos/';
+          var idx = String(u).indexOf(marker);
+          if (idx !== -1) {
+            var p = String(u).slice(idx + marker.length).split('?')[0];
+            try { p = decodeURIComponent(p); } catch (e3) {}
+            if (p && paths.indexOf(p) === -1) paths.push(p);
+          }
+        });
+        if (paths.length) {
+          try { await client.storage.from('listing-photos').remove(paths); } catch (e4) {}
+        }
+      }
+    } catch (e5) {}
+    try {
+      var newRows = uploaded.map(function (u, i) {
+        return { listing_id: st.id, photo_url: u.url, position: 1000 + i };
+      });
+      if (newRows.length) {
+        var ins = await client.from('listing_photos').insert(newRows);
+        if (ins.error) throw ins.error;
+      }
+    } catch (e6) {
+      say('Photos saved, but the photo list could not be updated: ' + (e6 && e6.message ? e6.message : ''));
+    }
+    var upd = {
+      title: title,
+      price: price,
+      description: el('edDesc') ? el('edDesc').value : '',
+      location: el('edLoc') ? el('edLoc').value : '',
+      photo_url: cover,
+      status: 'pending'
+    };
+    var res = await client.from('listings').update(upd).eq('id', st.id);
+    if (res.error) { say('Could not save: ' + res.error.message); return; }
+    closeRealEditor();
+    try { if (typeof closeM === 'function') closeM('mEditor'); } catch (e7) {}
+    say('Edits saved — back for approval');
+    refresh();
+  }
+
+  async function runAdminSearch() {
+    var input = el('adminSearchInput');
+    var box = el('adminSearchResults');
+    if (!input || !box) return;
+    var q = (input.value || '').trim();
+    if (q.length < 2) { box.innerHTML = '<div class="notice">Type at least 2 characters — a name, an email, or part of a phone number.</div>'; return; }
+    var client = getClient();
+    if (!client) return;
+    box.innerHTML = '<div class="notice">Searching…</div>';
+    var pat = '%' + q.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_').replace(/,/g, '') + '%';
+    var sellerIds = [];
+    var sellerLabel = {};
+    try {
+      var orr = await client.from('orders')
+        .select('buyer_id,business_name,buyer_name,buyer_email,buyer_phone,order_number,status')
+        .or('business_name.ilike.' + pat + ',buyer_email.ilike.' + pat + ',buyer_phone.ilike.' + pat)
+        .limit(50);
+      (orr.data || []).forEach(function (o) {
+        if (o.buyer_id && sellerIds.indexOf(o.buyer_id) === -1) sellerIds.push(o.buyer_id);
+        if (o.buyer_id && !sellerLabel[o.buyer_id]) sellerLabel[o.buyer_id] = o.business_name || o.buyer_name || o.buyer_email || o.buyer_id;
+      });
+    } catch (e) {}
+    try {
+      var prr = await client.from('profiles')
+        .select('id,display_name,email')
+        .or('display_name.ilike.' + pat + ',email.ilike.' + pat)
+        .limit(50);
+      (prr.data || []).forEach(function (p) {
+        if (p.id && sellerIds.indexOf(p.id) === -1) sellerIds.push(p.id);
+        sellerLabel[p.id] = p.display_name || p.email || p.id;
+      });
+    } catch (e2) {}
+    try {
+      var bpr = await client.from('business_profiles')
+        .select('id,display_name')
+        .ilike('display_name', pat)
+        .limit(50);
+      (bpr.data || []).forEach(function (b) {
+        if (b.id && sellerIds.indexOf(b.id) === -1) sellerIds.push(b.id);
+        sellerLabel[b.id] = b.display_name || sellerLabel[b.id];
+      });
+    } catch (e3) {}
+    if (!sellerIds.length) {
+      box.innerHTML = '<div class="notice">No business found for "' + esc(q) + '". Try another spelling, an email, or the last 4 digits of the phone number.</div>';
+      return;
+    }
+    var ads = [];
+    try {
+      var ar = await client.from('listings')
+        .select('id,title,price,status,category,location,created_at,seller_id')
+        .in('seller_id', sellerIds).order('created_at', { ascending: false }).limit(100);
+      if (ar && ar.data) ads = ar.data;
+    } catch (e4) {}
+    if (!ads.length) {
+      box.innerHTML = '<div class="notice">Found ' + sellerIds.length + ' matching account(s) but no ads on file for them.</div>';
+      return;
+    }
+    box.innerHTML = ads.map(function (x) {
+      return '<div class="lcard">' +
+        '<div class="inf"><div class="t">' + esc(x.title) + ' ' + pillFor(x.status) + '</div>' +
+        '<div class="p">' + money(x.price) + '</div>' +
+        '<div class="s">' + esc(sellerLabel[x.seller_id] || x.seller_id) + ' · ' + esc(x.category || '') + ' · ' + esc(x.location || '') + ' · ' + shortDate(x.created_at) + '</div></div>' +
+        '<div class="acts"><button class="btn gho danger" data-cf-del="' + esc(x.id) + '">Delete</button></div></div>';
+    }).join('');
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    var viewBtn = t.closest('[data-cf-view]');
+    if (viewBtn) {
+      dashView = viewBtn.dataset.cfView === 'grid' ? 'grid' : 'list';
+      refresh();
+      return;
+    }
+    var editBtn = t.closest('[data-cf-edit]');
+    if (editBtn) { openRealEditor(editBtn.dataset.cfEdit); return; }
+    var addBtn = t.closest('[data-cf-add-photo]');
+    if (addBtn && realEdit) {
+      var grid = el('pgrid');
+      var count = grid ? grid.querySelectorAll('.ptile:not(.add)').length : 0;
+      if (count >= realEdit.limit) { say('Photo limit reached for this account.'); return; }
+      var fi = document.createElement('input');
+      fi.type = 'file'; fi.accept = 'image/*'; fi.multiple = true; fi.style.display = 'none';
+      document.body.appendChild(fi);
+      fi.addEventListener('change', function () {
+        var files = fi.files || [];
+        for (var k = 0; k < files.length; k++) {
+          (function (file) {
+            var g2 = el('pgrid');
+            var c2 = g2 ? g2.querySelectorAll('.ptile:not(.add)').length : 0;
+            if (c2 >= realEdit.limit) { say('Photo limit reached for this account.'); return; }
+            var rd = new FileReader();
+            rd.onload = function () {
+              var preview = rd.result;
+              realEdit.newFiles[preview] = file;
+              var g3 = el('pgrid');
+              if (!g3) return;
+              var addTile = g3.querySelector('.ptile.add');
+              var tile = document.createElement('div');
+              tile.className = 'ptile';
+              tile.dataset.preview = preview;
+              tile.innerHTML = '<img src="' + preview + '"><button class="star" title="Cover photo">&#9733;</button><button class="rm" title="Remove photo">&times;</button>';
+              if (addTile) g3.insertBefore(tile, addTile); else g3.appendChild(tile);
+            };
+            rd.readAsDataURL(file);
+          })(files[k]);
+        }
+        try { document.body.removeChild(fi); } catch (e5) {}
+      });
+      fi.click();
+      return;
+    }
+    var mx = t.closest('#mEditor .mx');
+    if (mx && realEdit) { closeRealEditor(); return; }
+    var sBtn = t.closest('[data-cf-admin-search]');
+    if (sBtn) { runAdminSearch(); return; }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'adminSearchInput') {
+      e.preventDefault();
+      runAdminSearch();
+    }
+    if (e.key === 'Escape' && realEdit) { closeRealEditor(); }
+  });
+
+  /* Admin tabs (Oct 31, 2026): the admin section grew into one long
+     scroll (queues + users + orders + boosts). Tabs fold it — one
+     panel at a time, Approvals first — so a flood of ads or packages
+     stays manageable. Pure show/hide: every list still renders
+     exactly as before, into its existing container. Badges show
+     action counts (pending items) on the tab buttons themselves. */
+  function setTabBadge(id, n, always) {
+    var b = el(id);
+    if (!b) return;
+    if (typeof n === 'number' && (always || n > 0)) { b.textContent = String(n); b.hidden = false; }
+    else { b.hidden = true; }
+  }
+  /* Site overview card filler: takes a Supabase count result and
+     writes the number; pending cards light up 'hot' when their
+     queue is non-zero so work waiting is impossible to miss. */
+  function setOv(id, res, hotWhenPositive) {
+    var n = el(id);
+    if (!n) return;
+    var ok = res && !res.error && typeof res.count === 'number';
+    n.textContent = ok ? String(res.count) : '—';
+    if (hotWhenPositive) {
+      var card = n.closest ? n.closest('.stat') : null;
+      if (card) card.classList.toggle('hot', !!(ok && res.count > 0));
+    }
+  }
+
+  /* Toronto day/week starts as UTC ISO strings, for created_at
+     range filters (waitlist counter). Intl supplies the real
+     EST/EDT offset — nothing is hardcoded. Week starts Monday. */
+  function torontoParts(d) {
+    var out = {};
+    try {
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
+        .formatToParts(d).forEach(function (p) { out[p.type] = p.value; });
+    } catch (e) {}
+    return out;
+  }
+  function torontoMidnightUTC(y, m, d) {
+    var target = Date.UTC(y, m - 1, d, 0, 0, 0);
+    var guess = target;
+    for (var i = 0; i < 2; i++) {
+      var o = {};
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        .formatToParts(new Date(guess)).forEach(function (p) { o[p.type] = p.value; });
+      var asUTC = Date.UTC(+o.year, +o.month - 1, +o.day, (+o.hour) % 24, +o.minute, +o.second);
+      if (asUTC === target) break;
+      guess -= (asUTC - target);
+    }
+    return new Date(guess).toISOString();
+  }
+  function torontoTodayStart() {
+    var p = torontoParts(new Date());
+    return torontoMidnightUTC(+p.year, +p.month, +p.day);
+  }
+  function torontoWeekStart() {
+    var p = torontoParts(new Date());
+    var back = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }[p.weekday] || 0;
+    var md = new Date(Date.UTC(+p.year, +p.month - 1, +p.day - back));
+    return torontoMidnightUTC(md.getUTCFullYear(), md.getUTCMonth() + 1, md.getUTCDate());
+  }
+  /* Overview pending cards jump straight to the work: open the
+     matching Admin tab and scroll it into view. */
+  document.addEventListener('click', function (e) {
+    var g = e.target && e.target.closest ? e.target.closest('[data-cf-ovgo]') : null;
+    if (!g) return;
+    var tab = document.querySelector('[data-cf-atab="' + g.dataset.cfOvgo + '"]');
+    if (tab) tab.click();
+    var sect = el('adminSect');
+    if (sect) sect.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('[data-cf-atab]') : null;
+    if (!t) return;
+    var name = t.dataset.cfAtab;
+    document.querySelectorAll('[data-cf-atab]').forEach(function (b) { b.classList.toggle('on', b === t); });
+    document.querySelectorAll('[data-cf-apanel]').forEach(function (p) {
+      var show = p.dataset.cfApanel === name;
+      p.hidden = !show;
+      p.style.display = show ? '' : 'none';
+    });
+  });
+
+  /* Personal dashboard tabs (Oct 31, 2026): same folding as the
+     admin tabs, one level up — My Ads / Messages / My Orders /
+     My Boosts / Business Profile, one panel at a time, so the
+     dashboard reads clean even when the founder account carries
+     its own services ads + personal listings + orders + boosts.
+     Pure show/hide; every section renders as before. The Business
+     tab button stays hidden until the account is an advertiser
+     (renderUser unhides it with the Business profile section). */
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('[data-cf-dtab]') : null;
+    if (!t) return;
+    var name = t.dataset.cfDtab;
+    document.querySelectorAll('[data-cf-dtab]').forEach(function (b) { b.classList.toggle('on', b === t); });
+    document.querySelectorAll('[data-cf-dpanel]').forEach(function (p) {
+      var show = p.dataset.cfDpanel === name;
+      p.hidden = !show;
+      p.style.display = show ? '' : 'none';
+    });
+  });
+
+  /* Waitlist lead list (Nov 9, 2026): the Site Overview counter
+     grows into the working list — newest first, filter by segment
+     and category, counts per group, and a CSV export whose last
+     three columns are blank tracker columns (Called/Emailed ·
+     Date · Outcome/Notes), so the export IS Martin's call sheet.
+     Admin-only end to end: this runs inside renderAdmin and the
+     waitlist SELECT policy is is_admin. Fails soft with the SQL
+     hint until cf-waitlist-segments-migration.sql has run.
+     Export stamp (Nov 10, 2026): the export downloads only rows
+     whose exported_at is still NULL, then stamps them, so a lead
+     lands on exactly one call sheet; the "Include already-
+     exported" checkbox re-downloads the full filtered list.
+     Needs cf-waitlist-export-stamp-migration.sql (column + the
+     admin UPDATE policy). */
+  var cfWlRows = null, cfWlSeg = 'all', cfWlCat = 'all';
+  var cfWlInclExported = false, cfWlClient = null;
+  function cfWlFiltered() {
+    if (!cfWlRows) return [];
+    return cfWlRows.filter(function (r) {
+      if (cfWlSeg !== 'all' && (r.signup_type || '') !== cfWlSeg) return false;
+      if (cfWlCat !== 'all' && (r.category || '') !== cfWlCat) return false;
+      return true;
+    });
+  }
+  function cfWlPaint() {
+    var box = el('adminWaitlistBox');
+    if (!box || !cfWlRows) return;
+    var cats = ['Cars', 'Homes', 'Rentals', 'Services', 'Jobs'];
+    var nPriv = 0, nBiz = 0, nNew = 0, byCat = {};
+    cfWlRows.forEach(function (r) {
+      if (r.signup_type === 'business') nBiz++; else if (r.signup_type === 'private') nPriv++;
+      if (!r.exported_at) nNew++;
+      if (r.category) byCat[r.category] = (byCat[r.category] || 0) + 1;
+    });
+    var counts = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+      '<span style="border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:13px"><b>' + cfWlRows.length + '</b> total</span>' +
+      '<span style="border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:13px"><b>' + nNew + '</b> new to export</span>' +
+      '<span style="border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:13px"><b>' + nBiz + '</b> businesses</span>' +
+      '<span style="border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:13px"><b>' + nPriv + '</b> private</span>' +
+      cats.map(function (c) { return '<span style="border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:13px">' + c + ' <b>' + (byCat[c] || 0) + '</b></span>'; }).join('') +
+      '</div>';
+    var controls = '<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+      '<select id="wlSegFilter" aria-label="Filter by type" style="padding:8px;border:1px solid var(--line);border-radius:8px">' +
+      '<option value="all"' + (cfWlSeg === 'all' ? ' selected' : '') + '>All signups</option>' +
+      '<option value="business"' + (cfWlSeg === 'business' ? ' selected' : '') + '>Businesses</option>' +
+      '<option value="private"' + (cfWlSeg === 'private' ? ' selected' : '') + '>Private sellers</option></select>' +
+      '<select id="wlCatFilter" aria-label="Filter by category" style="padding:8px;border:1px solid var(--line);border-radius:8px">' +
+      '<option value="all"' + (cfWlCat === 'all' ? ' selected' : '') + '>All categories</option>' +
+      cats.map(function (c) { return '<option value="' + c + '"' + (cfWlCat === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
+      '</select>' +
+      '<button class="btn pri" type="button" data-cf-wl-export>Export CSV (call sheet)</button>' +
+      '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="wlInclExported"' + (cfWlInclExported ? ' checked' : '') + '> Include already-exported</label></div>';
+    var rows = cfWlFiltered();
+    var list;
+    if (!cfWlRows.length) {
+      list = '<div class="notice">No waitlist signups yet.</div>';
+    } else if (!rows.length) {
+      list = '<div class="notice">No signups match this filter.</div>';
+    } else {
+      list = rows.map(function (r) {
+        var isBiz = r.signup_type === 'business';
+        var pill = r.signup_type
+          ? '<span style="border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700">' + (isBiz ? 'Business' : 'Private') + '</span>'
+          : '<span style="border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px">Early signup</span>';
+        var main = isBiz
+          ? '<b>' + esc(r.business_name || '(no business name)') + '</b>' + (r.category ? ' · ' + esc(r.category) : '')
+          : (r.intent ? 'Plans to sell: ' + esc(r.intent) : 'Private seller');
+        var contact = esc(r.email || '') + (r.phone ? ' · <a href="tel:' + esc(r.phone.replace(/[^0-9+]/g, '')) + '">' + esc(r.phone) + '</a>' : '');
+        var expTag = r.exported_at ? ' · <span style="font-weight:700">Exported ✓ ' + shortDate(r.exported_at) + '</span>' : '';
+        return '<div class="lcard"><div class="inf"><div class="t">' + main + ' ' + pill + '</div>' +
+          '<div class="s">' + contact + ' · ' + shortDate(r.created_at) + expTag + '</div></div></div>';
+      }).join('');
+    }
+    box.innerHTML = counts + controls + list;
+  }
+  async function renderAdminWaitlist(client) {
+    var box = el('adminWaitlistBox');
+    if (!box) return;
+    cfWlClient = client;
+    var res = null;
+    try {
+      res = await client.from('waitlist_signups')
+        .select('id,email,created_at,signup_type,business_name,category,phone,intent,exported_at')
+        .order('created_at', { ascending: false }).limit(1000);
+    } catch (e) {}
+    if (!res || res.error || !res.data) {
+      box.innerHTML = '<div class="notice">The waitlist list needs its SQL first (files: supabase/cf-waitlist-segments-migration.sql, then supabase/cf-waitlist-export-stamp-migration.sql). Run them in the Supabase SQL Editor, then refresh.</div>';
+      return;
+    }
+    cfWlRows = res.data;
+    setTabBadge('atabNWaitlist', cfWlRows.length, false);
+    cfWlPaint();
+  }
+  function cfWlCsvCell(v) {
+    v = (v === null || v === undefined) ? '' : String(v);
+    return '"' + v.replace(/"/g, '""') + '"';
+  }
+  async function cfWlExport() {
+    var rows = cfWlFiltered();
+    var use = cfWlInclExported ? rows : rows.filter(function (r) { return !r.exported_at; });
+    if (!use.length) {
+      alert(rows.length
+        ? 'Everything in this view is already exported. Tick "Include already-exported" to download the full list again.'
+        : 'No signups match this filter.');
+      return;
+    }
+    var head = ['Date', 'Type', 'Business', 'Category', 'Email', 'Phone', 'Intent', 'Called/Emailed', 'Date Contacted', 'Outcome/Notes'];
+    var lines = [head.map(cfWlCsvCell).join(',')];
+    use.forEach(function (r) {
+      lines.push([
+        r.created_at ? String(r.created_at).slice(0, 10) : '',
+        r.signup_type || '',
+        r.business_name || '',
+        r.category || '',
+        r.email || '',
+        r.phone || '',
+        r.intent || '',
+        '', '', ''
+      ].map(cfWlCsvCell).join(','));
+    });
+    var blob = new Blob([lines.join('\r\n')], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'classiflip-waitlist.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+    /* Stamp the just-exported rows so they never download twice.
+       Chunked at 100 ids to keep the update URL sane at scale.
+       Fail-soft: if the stamp write fails, the rows simply stay
+       unstamped and will be offered again next export. */
+    var toStamp = use.filter(function (r) { return !r.exported_at; });
+    if (toStamp.length && cfWlClient) {
+      var stamp = new Date().toISOString();
+      var ok = true;
+      for (var i = 0; i < toStamp.length; i += 100) {
+        var ids = toStamp.slice(i, i + 100).map(function (r) { return r.id; });
+        try {
+          var up = await cfWlClient.from('waitlist_signups').update({ exported_at: stamp }).in('id', ids);
+          if (up && up.error) { ok = false; break; }
+        } catch (e) { ok = false; break; }
+      }
+      if (ok) {
+        toStamp.forEach(function (r) { r.exported_at = stamp; });
+        cfWlPaint();
+      }
+    }
+  }
+  document.addEventListener('change', function (e) {
+    if (!e.target) return;
+    if (e.target.id === 'wlSegFilter') { cfWlSeg = e.target.value; cfWlPaint(); }
+    if (e.target.id === 'wlCatFilter') { cfWlCat = e.target.value; cfWlPaint(); }
+    if (e.target.id === 'wlInclExported') { cfWlInclExported = !!e.target.checked; }
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-cf-wl-export]') : null;
+    if (b) cfWlExport();
+  });
+
+  window.CFDashboard = { refresh: refresh };
+  refresh();
+})();

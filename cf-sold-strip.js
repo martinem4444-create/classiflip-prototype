@@ -64,9 +64,14 @@
   }
 
   /* Thumbnails (Nov 13, 2026): small strip renders use the -t.jpg
-     sibling when the photo lives in the listing-photos bucket; the
-     shared capture-phase fallback (cf-listings.js) swaps any missing
-     thumb back to the full-size original. */
+     sibling when the photo lives in the listing-photos bucket.
+     Thumb fallback (Nov 30, 2026 fix): not every photo has a -t
+     sibling — the three live sold photos don't, so their thumbs
+     400 and the cards showed broken images. The img below swaps
+     a missing thumb back to the full-size original on error, so
+     a photo without a thumbnail still shows instead of breaking.
+     (The old note pointed at a capture-phase fallback in
+     cf-listings.js; that handler was never in the live file.) */
   function thumbUrl(u) {
     try {
       var s = String(u || '');
@@ -78,7 +83,7 @@
 
   function card(x) {
     var visual = x._photo
-      ? '<img src="' + esc(thumbUrl(x._photo)) + '" alt="" loading="lazy">'
+      ? '<img src="' + esc(thumbUrl(x._photo)) + '" data-full="' + esc(x._photo) + '" alt="" loading="lazy" onerror="if(!this.dataset.fbk){this.dataset.fbk=1;this.src=this.dataset.full;}">'
       : '<span style="font-size:42px" aria-hidden="true">🏷️</span>';
     return '<a class="featured-card" href="seller.html?id=' + encodeURIComponent(x.seller_id) +
       '" style="text-decoration:none;color:inherit">' +

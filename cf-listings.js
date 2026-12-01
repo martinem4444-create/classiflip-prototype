@@ -1474,6 +1474,12 @@
       return false;
     }
   }
+  /* Boost card checkout (Nov 30, 2026 — Phase 1 wiring): the $2.99
+     Ad Boost Payment Link. The card button in openRealBoostModal
+     only renders while this is a real link, mirroring the
+     dashboard's stripeLinkReady() gate. */
+  var CF_BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
+  function cfBoostCardReady() { return CF_BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1; }
   function openRealBoostModal(x) {
     try {
       document.getElementById('detailTitle').textContent = 'Boost your ad';
@@ -1481,11 +1487,14 @@
         '<div style="max-width:440px;margin:0 auto">' +
         '<p>Boost <b>' + safe(x.title) + '</b> for <b>$2.99</b> — it jumps to the top of search and category pages for <b>7 days</b>, wearing a BOOSTED badge buyers cannot miss.</p>' +
         '<div class="notice" id="cfRealBoostErr" style="display:none"></div>' +
-        '<button class="primary" id="cfRealBoostPay" style="width:100%">Reserve with Interac e-Transfer · $2.99</button>' +
-        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Interac e-Transfer only in this build · card checkout comes at launch</p>' +
+        (cfBoostCardReady() ? '<button class="primary" id="cfRealBoostCard" style="width:100%">Pay by card · $2.99</button>' : '') +
+        '<button class="primary" id="cfRealBoostPay" style="width:100%;margin-top:10px">Reserve with Interac e-Transfer · $2.99</button>' +
+        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Pay by card on Stripe, or reserve with Interac e-Transfer — Martin activates your boost, usually the same day</p>' +
         '</div>';
       if (typeof closeModals === 'function') closeModals();
       if (typeof openModal === 'function') openModal('detailModal');
+      var cardBtn = document.getElementById('cfRealBoostCard');
+      if (cardBtn) cardBtn.addEventListener('click', function () { payRealBoostByCard(x, cardBtn); });
       var payBtn = document.getElementById('cfRealBoostPay');
       if (payBtn) payBtn.addEventListener('click', function () { reserveRealBoost(x, payBtn); });
     } catch (err) {}
@@ -1547,8 +1556,8 @@
       /* Mirror of the dashboard real reserve: the database
          generates the BST code (step-5 SQL default); the row is
          read back, and a code-less row is rolled back — Martin
-         could never match its payment. No Stripe path exists here
-         by design (Interac only in this build). */
+         could never match its payment. Card checkout lives in
+         payRealBoostByCard below, same reserve-first shape. */
       var ins = await client.from('boosts').insert([{
         listing_id: x.id, buyer_id: user.id,
         amount: 2.99, payment_method: 'etransfer', status: 'Pending'
@@ -1567,6 +1576,77 @@
         '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
         'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
         '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
+        '<button class="primary" id="cfRealBoostDone">Done</button>' +
+        '</div>';
+      try { playMarketplaceBoostSound(); } catch (e3) {}
+      var doneBtn = document.getElementById('cfRealBoostDone');
+      if (doneBtn && typeof closeModals === 'function') doneBtn.addEventListener('click', function () { closeModals(); });
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = orig;
+      showErr('Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.'));
+    }
+  }
+  /* Boost card payment (Nov 30, 2026 — Phase 1 wiring): reserve-first,
+     mirroring reserveRealBoost above and the dashboard's #boostCardPay
+     handler — insert the Pending boosts row (payment_method 'stripe'),
+     read back the DB-generated BST code, then open the $2.99 Payment
+     Link in a new tab with the boosts ROW ID as
+     ?client_reference_id= (the spec's match key — the BST code is the
+     human ref for the admin queue, the row id is what Stripe
+     carries). A code-less row is rolled back, never left behind.
+     The modal then shows the honest "Payment sent" state. */
+  async function payRealBoostByCard(x, btn) {
+    var orig = btn.textContent;
+    var errEl = document.getElementById('cfRealBoostErr');
+    function showErr(msg) {
+      if (errEl) { errEl.textContent = msg; errEl.style.display = ''; }
+    }
+    try {
+      /* Same click-time gate as the Interac path: own active ads only. */
+      if (!canRealBoost(x)) {
+        showErr('This boost option is only available for your own active ads. Please reload the page and try again.');
+        return;
+      }
+      var client = getClient();
+      if (!client) {
+        showErr('Could not reserve the boost: not connected. Please reload the page and try again.');
+        return;
+      }
+      var userRes = await client.auth.getUser();
+      var user = userRes && userRes.data && userRes.data.user;
+      if (!user) {
+        showErr('Please log in again to boost.');
+        return;
+      }
+      var pauseCheck = await isPausedForNonAdmin(client, user);
+      if (pauseCheck) { showErr(pauseCheck.note); return; }
+      btn.disabled = true;
+      btn.textContent = 'Opening secure checkout…';
+      var ins = await client.from('boosts').insert([{
+        listing_id: x.id, buyer_id: user.id,
+        amount: 2.99, payment_method: 'stripe', status: 'Pending'
+      }]).select('id').single();
+      if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
+      var boostId = ins.data.id;
+      var codeRes = await client.from('boosts').select('payment_ref').eq('id', boostId).maybeSingle();
+      var bst = codeRes && codeRes.data && codeRes.data.payment_ref;
+      if (codeRes.error || !bst) {
+        try { await client.from('boosts').delete().eq('id', boostId); } catch (e2) {}
+        throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
+      }
+      var payUrl = CF_BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(boostId);
+      var win = null;
+      try { win = window.open(payUrl, '_blank'); } catch (e4) {}
+      if (!win) window.location.href = payUrl;
+      document.getElementById('detailBody').innerHTML =
+        '<div style="max-width:440px;margin:0 auto;text-align:center">' +
+        '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
+        '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
+        '<p>You paid by card on Stripe — if the payment went through, your boost is in the queue as <b>' + safe(bst) + '</b>.<br>' +
+        'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
+        '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
+        '<p style="color:#7a8499;font-size:13px">If you closed the checkout without paying, nothing was charged — your boost stays Pending until paid.</p>' +
         '<button class="primary" id="cfRealBoostDone">Done</button>' +
         '</div>';
       try { playMarketplaceBoostSound(); } catch (e3) {}

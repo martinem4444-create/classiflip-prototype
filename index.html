@@ -233,6 +233,8 @@ html:not([data-theme="light"]) .cftabs a.on{color:#FF6B35}
     .cf-pin.hot{background:var(--orange)}
     .cf-pin.sel{background:var(--orange)}
 </style> <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>/* CF detail photo larger on desktop v16 (Dec 1): detail dialog was 720px with a 50/50 split, so the photo was only ~326px wide. Kijiji-style: wider dialog + heavier photo column on desktop only. Mobile keeps the single-column stack. */
+@media(min-width:761px){#detailModal .dialog{width:min(1020px,100%)}#detailModal .detail{grid-template-columns:1.25fr 1fr;gap:28px}}</style>
 </head>
 <body>
   <header class="topbar">

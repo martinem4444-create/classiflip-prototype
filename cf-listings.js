@@ -272,6 +272,7 @@
       id: r.id,
       title: r.title || '',
       price: price,
+      prevPrice: (r.prev_price != null ? Number(r.prev_price) : null),
       category: r.category || 'General',
       condition: r.condition || 'Good',
       location: r.location || 'Mississauga, ON',
@@ -366,7 +367,7 @@
     try {
       var res = await client
         .from('listings')
-        .select('id,title,description,price,category,condition,location,status,boosted,photo_url,created_at,seller_id,tags')
+        .select('id,title,description,price,prev_price,category,condition,location,status,boosted,photo_url,created_at,seller_id,tags')
         .eq('status', 'active')
         .order('created_at', { ascending: false });
       if (res.error || !res.data || !res.data.length) return false;

@@ -856,7 +856,7 @@ openModal('detailModal');
     }
     function selectMapPin(id){
       mapSelId=id;
-      document.querySelectorAll('.map-pin').forEach(p=>p.classList.toggle('sel',String(p.dataset.pin)===String(id)));
+      document.querySelectorAll('.cf-pin,.cf-blob').forEach(p=>p.classList.toggle('sel',String(p.dataset.pin)===String(id)));
       document.querySelectorAll('.map-row').forEach(r=>r.classList.toggle('sel',String(r.dataset.mapsel)===String(id)));
       const x=listings.find(y=>String(y.id)===String(id)),card=document.getElementById('mapCard');
       if(!x||!card)return;

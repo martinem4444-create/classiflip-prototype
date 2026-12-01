@@ -177,15 +177,16 @@
   var BOOST_PRICE = 2.99;
   var BOOST_DAYS = 7;
   var BOOST_ADMIN_EMAIL = 'mm905media@gmail.com';
-  /* Stripe Payment Link placeholder. STAYS a placeholder in this
-     build: the Stripe option is GATED — no button, link, or code
-     path in this file ever opens BOOST_PAYMENT_LINK while it
-     contains 'REPLACE_WITH', so no buyer can ever click through to
-     Stripe's "link doesn't exist" error page. Interac is the only
-     live payment path in this build. When the real $2.99 Payment
-     Link exists, paste it here (one line) and add the card button
-     behind a stripeLinkReady() check — never before. */
-  var BOOST_PAYMENT_LINK = 'https://buy.stripe.com/REPLACE_WITH_BOOST_LINK';
+  /* Stripe Payment Link for the $2.99 boost — LIVE Nov 30, 2026
+     (was a REPLACE_WITH placeholder until the link was built).
+     The card button (#boostCardPay) is shown only behind
+     stripeLinkReady(), and the button inserts a Pending boosts row
+     FIRST (payment_method 'stripe'), then opens this link with the
+     boosts row id as ?client_reference_id= — same reserve-first
+     pattern as orders. Interac remains the other path; the buyer
+     picks one. Card payments auto-activate via the stripe-webhook
+     Edge Function. */
+  var BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
   function stripeLinkReady() {
     return BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1;
   }
@@ -229,6 +230,7 @@
     boostListing = null;
     var fakePay = el('boostFakePay'); if (fakePay) fakePay.style.display = '';
     var rp = el('boostRealPay'); if (rp) rp.style.display = 'none';
+    var cp = el('boostCardPay'); if (cp) cp.style.display = 'none';
     var rd = el('boostRealDone'); if (rd) rd.classList.add('hidden');
     var note = el('boostPayNote'); if (note) note.textContent = 'Secure checkout · Interac, Visa, Mastercard';
     var form = el('boostForm'); if (form) form.classList.remove('hidden');
@@ -2285,7 +2287,7 @@
        page's demo openBoost(name) path is untouched: this handler
        only runs for real cards (data-cf-boost), and it swaps the
        modal into its real state — fake Pay button hidden, Interac
-       reserve button shown, honest note text. */
+       reserve + card buttons shown, honest note text. */
     var bb = e.target.closest ? e.target.closest('[data-cf-boost]') : null;
     if (bb) {
       boostListing = { id: bb.dataset.cfBoost, title: bb.dataset.cfBoostTitle || 'This ad' };
@@ -2295,9 +2297,11 @@
       var rd2 = el('boostRealDone'); if (rd2) rd2.classList.add('hidden');
       var fe2 = el('boostRealError'); if (fe2) { fe2.classList.add('hidden'); fe2.textContent = ''; }
       var fakePay2 = el('boostFakePay'); if (fakePay2) fakePay2.style.display = 'none';
-      var note2 = el('boostPayNote'); if (note2) note2.textContent = 'Interac e-Transfer only in this build · card checkout comes at launch';
+      var note2 = el('boostPayNote'); if (note2) note2.textContent = 'Pay by card on Stripe, or reserve with Interac e-Transfer — card payments activate automatically';
       var rp2 = el('boostRealPay');
       if (rp2) { rp2.style.display = ''; rp2.disabled = false; rp2.textContent = 'Reserve with Interac e-Transfer · $2.99'; }
+      var cp2 = el('boostCardPay');
+      if (cp2) { cp2.style.display = stripeLinkReady() ? '' : 'none'; cp2.disabled = false; cp2.textContent = 'Pay by card · $2.99'; }
       try { if (typeof openM === 'function') openM('mBoost'); } catch (e2) {}
       return;
     }
@@ -2356,6 +2360,73 @@
         var rmsg = 'Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.');
         if (errEl) { errEl.textContent = rmsg; errEl.classList.remove('hidden'); }
         else say(rmsg);
+      }
+      return;
+    }
+    /* Step 5 Boost: card payment (Nov 30, 2026 — Phase 1 wiring).
+       Reserve-first, mirroring the Interac handler above and the
+       boost spec §1 step 3: insert the Pending boosts row
+       (payment_method 'stripe'), read back the DB-generated BST
+       code, then open the $2.99 Payment Link in a new tab with the
+       boosts ROW ID as ?client_reference_id= (the spec's match key
+       — the BST code is the human ref for the admin queue, the row
+       id is what Stripe carries). If the BST code cannot be read
+       back, the row is rolled back — a code-less Pending boost is
+       never left behind. The stripe-webhook Edge Function flips the
+       boost Active automatically once Stripe confirms payment. */
+    var cardPay = e.target.closest ? e.target.closest('#boostCardPay') : null;
+    if (cardPay) {
+      if (!boostListing) {
+        /* Stale modal state (reopened without a real target): hand
+           the modal back to the page's demo flow, untouched. */
+        restoreBoostModalDemo();
+        try { if (typeof boostPay === 'function') boostPay(); } catch (e2) {}
+        return;
+      }
+      var user = await getUser(client);
+      if (!user) { say('Please log in again to boost.'); return; }
+      cardPay.disabled = true;
+      var cpOrig = cardPay.textContent; cardPay.textContent = 'Opening secure checkout…';
+      var errEl2 = el('boostRealError');
+      if (errEl2) { errEl2.classList.add('hidden'); errEl2.textContent = ''; }
+      try {
+        var ins2 = await client.from('boosts').insert([{
+          listing_id: boostListing.id, buyer_id: user.id,
+          amount: BOOST_PRICE, payment_method: 'stripe', status: 'Pending'
+        }]).select('id').single();
+        if (ins2.error || !ins2.data || !ins2.data.id) throw ins2.error || new Error('Could not reserve the boost.');
+        var boostId = ins2.data.id;
+        var codeRes2 = await client.from('boosts').select('payment_ref').eq('id', boostId).maybeSingle();
+        var bst2 = codeRes2 && codeRes2.data && codeRes2.data.payment_ref;
+        if (codeRes2.error || !bst2) {
+          try { await client.from('boosts').delete().eq('id', boostId); } catch (e3) {}
+          throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
+        }
+        var payUrl = BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(boostId);
+        var win2 = null;
+        try { win2 = window.open(payUrl, '_blank'); } catch (e4) {}
+        if (!win2) window.location.href = payUrl;
+        var bform3 = el('boostForm'); if (bform3) bform3.classList.add('hidden');
+        var rdone2 = el('boostRealDone');
+        if (rdone2) {
+          rdone2.innerHTML = '<div class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div><h2>Checkout opened — finish payment in the new tab</h2>' +
+            '<p>Finish the <b>$2.99</b> card payment in the tab that just opened — your boost activates automatically once Stripe confirms it, as <b>' + esc(bst2) + '</b>.<br>' +
+            'It then runs 7 days, pinned first in its category.</p>' +
+            '<p class="sub">Boost ref: <b>' + esc(bst2) + '</b> · Ad: ' + esc(boostListing.title) + '</p>' +
+            '<p class="sub">If you closed the checkout without paying, nothing was charged — your boost stays Pending until paid.</p>' +
+            '<button class="btn dark" onclick="closeM(\'mBoost\')">Back to my listings</button>';
+          rdone2.classList.remove('hidden');
+          try { playBoostSound(); } catch (e5) {}
+        }
+        boostListing = null;
+        cardPay.disabled = false; cardPay.textContent = cpOrig;
+        say('Boost reserved — ' + bst2);
+        refresh();
+      } catch (err) {
+        cardPay.disabled = false; cardPay.textContent = cpOrig;
+        var cmsg = 'Could not open card checkout: ' + (err && err.message ? err.message : 'Something went wrong.');
+        if (errEl2) { errEl2.textContent = cmsg; errEl2.classList.remove('hidden'); }
+        else say(cmsg);
       }
       return;
     }

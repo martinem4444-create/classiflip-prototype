@@ -585,6 +585,10 @@
          must not be sold out. Intercepted up front so a failed guard
          never falls through to the button's href. */
       if (isFounding(pkgKey)) {
+        /* Unknown founding key (Dec 1, 2026 — the services-solo typo):
+           never block the plain link. Bail out before preventDefault
+           so the button still opens its Stripe href. */
+        if (!STRIPE_AMOUNTS[pkgKey] || !PACKAGES[pkgKey]) return;
         ev.preventDefault();
         /* Failed guard scrolls to the founding section — the lock-in
            box is right there now, not buried in the form below. */

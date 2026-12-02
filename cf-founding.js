@@ -164,7 +164,12 @@
     /* Founding-first pay page (Dec 1, 2026): while a category still has
        founding spots, its standard section stays hidden and its founding
        group shows. When a category sells out, the founding group hides
-       and the standard section appears. */
+       and the standard section appears.
+       PAY-PAGE ONLY (Dec 1, 2026 fix): packages.html and advertise.html
+       also load this script, and their .sect[data-cat] sections ARE the
+       offer — hiding them blanks the whole page. Only run this swap
+       when the page actually has .fcat groups (advertise-pay.html). */
+    if (!document.querySelector('.fcat[data-cat]')) return;
     CATS.forEach(function (cat) {
       var soldOut = (counts[cat] || 0) >= CAP;
       var fgroup = document.querySelector('.fcat[data-cat="' + cat + '"]');

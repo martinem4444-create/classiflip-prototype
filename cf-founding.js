@@ -161,6 +161,18 @@
       if (catSel.value && (counts[catSel.value] || 0) >= CAP) catSel.value = '';
     }
 
+    /* Founding-first pay page (Dec 1, 2026): while a category still has
+       founding spots, its standard section stays hidden and its founding
+       group shows. When a category sells out, the founding group hides
+       and the standard section appears. */
+    CATS.forEach(function (cat) {
+      var soldOut = (counts[cat] || 0) >= CAP;
+      var fgroup = document.querySelector('.fcat[data-cat="' + cat + '"]');
+      if (fgroup) fgroup.style.display = soldOut ? 'none' : '';
+      var std = document.querySelector('.sect[data-cat="' + cat + '"]');
+      if (std) std.style.display = soldOut ? '' : 'none';
+    });
+
     if (!api.allSoldOut()) return;
 
     /* Every category full: founding tiers + founding card switch off. */
@@ -188,6 +200,10 @@
         a.style.opacity = '.55';
       });
     }
+    /* Founding section goes away entirely once every category is full —
+       the standard sections (revealed above) are the offer now. */
+    var fsec = document.getElementById('foundingSection');
+    if (fsec) fsec.style.display = 'none';
   }
 
   function apply() {

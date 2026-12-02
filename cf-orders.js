@@ -548,9 +548,7 @@
          tiers — it pays for the tier picked in the order form. The
          claim flow preselects the tier; a direct visitor gets the
          form's default (founding-dealer-single) and can switch tiers
-         in the dropdown. Same guards as the Interac reserve: a
-         founding tier must be picked, the lock-in checkbox must be
-         ticked, and the category must not be sold out. */
+         in the dropdown. */
       if (pkgKey === 'founding-advertiser') {
         /* Intercept every founding click up front: a failed guard must
            never fall through to the href (the entry-tier fallback
@@ -564,6 +562,15 @@
           notice('Pick a founding package in the form first — then the Pay button charges that tier.');
           return;
         }
+        href = FOUNDING_STRIPE_LINKS[realKey];
+        pkgKey = realKey;
+      }
+      /* Any founding button (Dec 1, 2026): same guards as the Interac
+         reserve — the lock-in checkbox must be ticked and the category
+         must not be sold out. Intercepted up front so a failed guard
+         never falls through to the button's href. */
+      if (isFounding(pkgKey)) {
+        ev.preventDefault();
         var lockin = document.getElementById('orderLockin');
         if (!lockin || !lockin.checked) {
           var form1 = document.getElementById('orderForm');
@@ -571,15 +578,13 @@
           notice('Tick the Founding Member lock-in — that checkbox is what locks your price for 12 months.');
           return;
         }
-        var cat = FOUNDING_CAT[realKey];
+        var cat = FOUNDING_CAT[pkgKey];
         if (cat && window.CFFounding && window.CFFounding.isSoldOut(cat)) {
           var form2 = document.getElementById('orderForm');
           if (form2) form2.scrollIntoView({ behavior: 'smooth' });
           notice('Founding spots for that category just sold out — pick another category, or choose a standard package.');
           return;
         }
-        href = FOUNDING_STRIPE_LINKS[realKey];
-        pkgKey = realKey;
       }
       if (!STRIPE_AMOUNTS[pkgKey] || !PACKAGES[pkgKey]) return;
       ev.preventDefault();

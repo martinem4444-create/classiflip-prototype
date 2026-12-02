@@ -166,7 +166,7 @@
   /* Step 4 admin email (fire-and-forget): after a successful pending
      insert, ping the notify-admin-pending-ad Edge Function, which
      verifies the caller's Supabase JWT server-side and emails ONLY the
-     fixed admin address (mm905media@gmail.com) via Resend. No key lives
+     fixed admin address (hello@classiflip.com) via Resend. No key lives
      in this file, and the browser never calls api.resend.com directly
      (Resend blocks browser calls; the repo is public). Email failure
      is silent by design — the ad is pending regardless. */
@@ -894,7 +894,7 @@
             '<div style="max-width:440px;margin:0 auto;text-align:center">' +
             '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
             '<h3 style="margin:10px 0 6px">Boost reserved — send $2.99 to activate it</h3>' +
-            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
+            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
             (autoApproved ? 'Your ad is live now — Martin activates your boost, and it then runs 7 days, pinned first in its category.</p>' : 'Your ad is still pending approval — Martin activates your boost once the ad is approved, and it then runs 7 days, pinned first in its category.</p>') +
             '<p>Boost ref: <b>' + safe(boostCode) + '</b> · Ad: ' + safe(title) + '</p>' +
             '<button class="primary" id="cfPostBoostDone">Done</button>' +
@@ -1728,7 +1728,7 @@
         '<div style="max-width:440px;margin:0 auto;text-align:center">' +
         '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
         '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
-        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
+        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
         'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
         '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
         '<button class="primary" id="cfRealBoostDone">Done</button>' +

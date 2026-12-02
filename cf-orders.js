@@ -7,7 +7,7 @@
  * - Submitting the form creates one row in public.orders (status defaults
  *   to 'Pending'; order_number defaults to the sequential CF-1001+ value
  *   from the database) and shows the buyer their order number plus the
- *   Interac instructions (e-Transfer to mm905media@gmail.com with the
+ *   Interac instructions (e-Transfer to hello@classiflip.com with the
  *   order number in the message). Martin activates the order from the
  *   dashboard admin queue; activation sets 30-day expiry.
  * - Boost Interac reserve (Oct 26, option 1): the boost card's
@@ -297,7 +297,7 @@
       el('orderDone').scrollIntoView({ behavior: 'smooth' });
       /* Package-reserve admin email (Oct 26, 2026): fire-and-forget,
          mirroring the pending-ad email — the Edge Function verifies the
-         caller's JWT server-side and emails ONLY mm905media@gmail.com
+         caller's JWT server-side and emails ONLY hello@classiflip.com
          via Resend. Silent on failure by design — the reserve stands
          regardless. Logged-out reserves send no email (no token). */
       notifyAdminNewOrder({ order_number: num, package: PACKAGES[pkgKey][0], amount: PACKAGES[pkgKey][1], business_name: business, buyer_name: name, buyer_email: email, buyer_phone: phone, term: isFounding(pkgKey) ? FOUNDING_TERM_TEXT : '' });
@@ -312,7 +312,7 @@
      to the notify-admin-new-order Edge Function after a successful
      reserve. Same rules as the pending-ad email: signed-in callers
      only (JWT bearer), recipient hardcoded server-side to
-     mm905media@gmail.com, no key in this file, browser never calls
+     hello@classiflip.com, no key in this file, browser never calls
      api.resend.com directly. Failures are swallowed on purpose. */
   function notifyAdminNewOrder(order) {
     try {
@@ -358,7 +358,7 @@
    * This section never touches PACKAGES, the order form, or the
    * placeholder Stripe button. */
   var BOOST_PRICE = 2.99;
-  var BOOST_ADMIN_EMAIL = 'mm905media@gmail.com';
+  var BOOST_ADMIN_EMAIL = 'hello@classiflip.com';
   var boostAdsById = {};
 
   function boostNotice(t) {

@@ -176,7 +176,7 @@
   /* ---- Step 5 Boost (v1.2) ---- */
   var BOOST_PRICE = 2.99;
   var BOOST_DAYS = 7;
-  var BOOST_ADMIN_EMAIL = 'mm905media@gmail.com';
+  var BOOST_ADMIN_EMAIL = 'hello@classiflip.com';
   /* Stripe Payment Link for the $2.99 boost — LIVE Nov 30, 2026
      (was a REPLACE_WITH placeholder until the link was built).
      The card button (#boostCardPay) is shown only behind

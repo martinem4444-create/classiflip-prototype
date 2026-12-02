@@ -1629,6 +1629,12 @@
      dashboard's stripeLinkReady() gate. */
   var CF_BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
   function cfBoostCardReady() { return CF_BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1; }
+  /* $1 Boost Day link (Dec 1, 2026 — one-time $1.00, verified live).
+     OFF except the two sale windows (Cyber Friday late Nov + Prime
+     Day week mid-July). No button opens this link while the flag is
+     false — flip CF_BOOST_DAY_ACTIVE to true on sale day only. */
+  var CF_BOOST_DAY_PAYMENT_LINK = 'https://buy.stripe.com/6oU8wI4re3Vw0QH1MW7wA0p';
+  var CF_BOOST_DAY_ACTIVE = false;
   function openRealBoostModal(x) {
     try {
       document.getElementById('detailTitle').textContent = 'Boost your ad';

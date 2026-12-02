@@ -496,6 +496,8 @@
    * the boost button (boosts are not orders — see cf-dashboard.js).
    * Amounts below are the LIVE Stripe prices (Nov 21 pricing), and
    * the PACKAGES map above now matches them too (fixed Nov 30, 2026).
+   * Founding amounts + links added Dec 1, 2026 (50% off, 30-day trial
+   * on the link); the founding card pays the form-picked tier.
    * Labels are reused from PACKAGES on purpose:
    * posting matches packages by label prefix (pkgFamilyOf /
    * pkgQuotaOf in cf-listings.js), so a card-bought order must carry
@@ -505,7 +507,32 @@
     'agent-single': 19.99, 'agent-5-pack': 49.99, 'agent-unlimited': 89.99,
     'rentals-single': 8.99, 'rentals-unlimited': 49.99,
     'services-single': 19.99,
-    'jobs-single': 8.99, 'jobs-unlimited': 49.99
+    'jobs-single': 8.99, 'jobs-unlimited': 49.99,
+    /* Founding (Dec 1, 2026 — 30-day trial on the link; $0 due day 1,
+       founding rate bills from day 31). Amounts match PACKAGES. */
+    'founding-dealer-single': 5.00, 'founding-dealer-lot-pack': 25.00, 'founding-dealer-unlimited': 50.00,
+    'founding-agent-single': 10.00, 'founding-agent-5-pack': 25.00, 'founding-agent-unlimited': 45.00,
+    'founding-rentals-single': 4.50, 'founding-rentals-unlimited': 25.00,
+    'founding-services-single': 10.00,
+    'founding-jobs-single': 4.50, 'founding-jobs-unlimited': 25.00
+  };
+
+  /* Founding Payment Links (Dec 1, 2026 — all 11 verified live with
+     30-day trial). The founding card has ONE Pay button for all 11
+     tiers, so the button pays for the tier picked in the order form
+     (#orderPackage) — see wireStripePay below. */
+  var FOUNDING_STRIPE_LINKS = {
+    'founding-dealer-single': 'https://buy.stripe.com/dRmfZa5vigIiarh0IS7wA0d',
+    'founding-dealer-lot-pack': 'https://buy.stripe.com/3cI14g4re0Jk6b18bk7wA0e',
+    'founding-dealer-unlimited': 'https://buy.stripe.com/3cIbIU8Hu0JkdDt0IS7wA0f',
+    'founding-agent-single': 'https://buy.stripe.com/cNi4gs5viajU2YPfDM7wA0g',
+    'founding-agent-5-pack': 'https://buy.stripe.com/9B6dR2bTGcs28j9fDM7wA0h',
+    'founding-agent-unlimited': 'https://buy.stripe.com/aFa00cbTG63EgPFdvE7wA0i',
+    'founding-rentals-single': 'https://buy.stripe.com/00w9AMcXK3Vw7f52R07wA0j',
+    'founding-rentals-unlimited': 'https://buy.stripe.com/9B6dR2cXK4ZA0QH63c7wA0k',
+    'founding-services-single': 'https://buy.stripe.com/aFa14g3na4ZA56XezI7wA0l',
+    'founding-jobs-single': 'https://buy.stripe.com/14AaEQcXK1NogPF0IS7wA0m',
+    'founding-jobs-unlimited': 'https://buy.stripe.com/fZu00c0aYgIi9nd1MW7wA0n'
   };
 
   function stripePayUrl(base, code) {
@@ -517,6 +544,43 @@
       var href = btn.getAttribute('href') || '';
       var pkgKey = btn.dataset.package || '';
       if (href.indexOf('buy.stripe.com/') === -1 || href.indexOf('REPLACE_WITH') !== -1) return;
+      /* Founding card (Dec 1, 2026): one Pay button for all 11 founding
+         tiers — it pays for the tier picked in the order form. The
+         claim flow preselects the tier; a direct visitor gets the
+         form's default (founding-dealer-single) and can switch tiers
+         in the dropdown. Same guards as the Interac reserve: a
+         founding tier must be picked, the lock-in checkbox must be
+         ticked, and the category must not be sold out. */
+      if (pkgKey === 'founding-advertiser') {
+        /* Intercept every founding click up front: a failed guard must
+           never fall through to the href (the entry-tier fallback
+           link) — the buyer stays on the page and sees the notice. */
+        ev.preventDefault();
+        var formSel = document.getElementById('orderPackage');
+        var realKey = formSel ? formSel.value : '';
+        if (!isFounding(realKey) || !FOUNDING_STRIPE_LINKS[realKey]) {
+          var form0 = document.getElementById('orderForm');
+          if (form0) form0.scrollIntoView({ behavior: 'smooth' });
+          notice('Pick a founding package in the form first — then the Pay button charges that tier.');
+          return;
+        }
+        var lockin = document.getElementById('orderLockin');
+        if (!lockin || !lockin.checked) {
+          var form1 = document.getElementById('orderForm');
+          if (form1) form1.scrollIntoView({ behavior: 'smooth' });
+          notice('Tick the Founding Member lock-in — that checkbox is what locks your price for 12 months.');
+          return;
+        }
+        var cat = FOUNDING_CAT[realKey];
+        if (cat && window.CFFounding && window.CFFounding.isSoldOut(cat)) {
+          var form2 = document.getElementById('orderForm');
+          if (form2) form2.scrollIntoView({ behavior: 'smooth' });
+          notice('Founding spots for that category just sold out — pick another category, or choose a standard package.');
+          return;
+        }
+        href = FOUNDING_STRIPE_LINKS[realKey];
+        pkgKey = realKey;
+      }
       if (!STRIPE_AMOUNTS[pkgKey] || !PACKAGES[pkgKey]) return;
       ev.preventDefault();
       if (btn.dataset.cfStripeBusy) return;
@@ -557,8 +621,11 @@
           buyer_phone: null,
           buyer_id: buyerId,
           payment_method: 'stripe',
-          category: null,
-          term: null
+          /* Founding card orders carry their category (the cap counts
+             it) and the 12-month lock-in term — same as the Interac
+             reserve. Standard orders stay null. */
+          category: isFounding(pkgKey) ? (FOUNDING_CAT[pkgKey] || null) : null,
+          term: isFounding(pkgKey) ? FOUNDING_TERM : null
         };
         var res = await client.from('orders').insert([row]).select('order_number').single();
         if (res.error && row.term && /term/i.test(res.error.message || '')) {

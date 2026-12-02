@@ -190,6 +190,13 @@
   function stripeLinkReady() {
     return BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1;
   }
+  /* $1 Boost Day link (Dec 1, 2026 — one-time $1.00, verified live).
+     OFF except the two sale windows (Cyber Friday late Nov + Prime
+     Day week mid-July). No button opens this link while the flag is
+     false — flip BOOST_DAY_ACTIVE to true on sale day only, and keep
+     it out of the pay page the rest of the year. */
+  var BOOST_DAY_PAYMENT_LINK = 'https://buy.stripe.com/6oU8wI4re3Vw0QH1MW7wA0p';
+  var BOOST_DAY_ACTIVE = false;
   /* The listing a real Boost-button click is currently targeting
      (set by the data-cf-boost handler, cleared after a successful
      reserve). The page's demo openBoost(name) flow never sets this,

@@ -155,6 +155,21 @@
     if (row && sel) row.style.display = isFounding(sel.value) ? 'block' : 'none';
   }
 
+  /* Founding lock-in checkboxes (Dec 1, 2026): the lock-in lives in
+     three places now — the hero card, the founding section, and the
+     order form — and they all mirror each other, so ticking any one
+     satisfies the guard for every founding Pay button. Setting
+     .checked in code fires no change event, so this cannot loop. */
+  (function syncLockins() {
+    var ids = ['orderLockin', 'orderLockinHero', 'orderLockinTop'];
+    var boxes = ids.map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    boxes.forEach(function (box) {
+      box.addEventListener('change', function () {
+        boxes.forEach(function (b) { b.checked = box.checked; });
+      });
+    });
+  })();
+
   document.addEventListener('click', function (e) {
     var r = e.target.closest ? e.target.closest('[data-order-package]') : null;
     if (!r) return;
@@ -571,17 +586,18 @@
          never falls through to the button's href. */
       if (isFounding(pkgKey)) {
         ev.preventDefault();
+        /* Failed guard scrolls to the founding section — the lock-in
+           box is right there now, not buried in the form below. */
+        var lockSpot = document.getElementById('foundingSection') || document.getElementById('orderForm');
         var lockin = document.getElementById('orderLockin');
         if (!lockin || !lockin.checked) {
-          var form1 = document.getElementById('orderForm');
-          if (form1) form1.scrollIntoView({ behavior: 'smooth' });
+          if (lockSpot) lockSpot.scrollIntoView({ behavior: 'smooth' });
           notice('Tick the Founding Member lock-in — that checkbox is what locks your price for 12 months.');
           return;
         }
         var cat = FOUNDING_CAT[pkgKey];
         if (cat && window.CFFounding && window.CFFounding.isSoldOut(cat)) {
-          var form2 = document.getElementById('orderForm');
-          if (form2) form2.scrollIntoView({ behavior: 'smooth' });
+          if (lockSpot) lockSpot.scrollIntoView({ behavior: 'smooth' });
           notice('Founding spots for that category just sold out — pick another category, or choose a standard package.');
           return;
         }

@@ -112,6 +112,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <li>When a category's 10 spots are gone, its standard rates below apply</li>
 </ul>
 <!-- Founding Stripe links live Dec 1, 2026 (11 links, 30-day trial). The href below is the entry tier only — the button pays for the tier picked in the order form (see FOUNDING_STRIPE_LINKS in cf-orders.js); this href is just the no-JS fallback. -->
+<label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-weight:600;font-size:14px;line-height:1.5;cursor:pointer;text-align:left"><input type="checkbox" id="orderLockinHero" style="margin-top:3px;width:18px;height:18px;flex:0 0 auto"><span>Yes — lock in my founding price for 12 months, billed monthly from launch. I understand my first month is free, and that if I cancel early I'll repay the discounts I've received.</span></label>
 <a class="fpay" data-package="founding-advertiser" href="https://buy.stripe.com/dRmfZa5vigIiarh0IS7wA0d">Pay securely — claim founding rate</a>
 <a class="orderlink" data-order-package="founding-advertiser" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a>
 </div>
@@ -121,7 +122,10 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 
 <div class="sect" id="foundingSection">
 <h2>Founding packages — 50% off, locked for 12 months</h2>
-<p>Only 10 spots per category. First month free — your card is charged from month 2 at the founding rate. Before you pay, tick the Founding Member lock-in box in the order form below — that's what locks your rate.</p>
+<p>Only 10 spots per category. First month free — your card is charged from month 2 at the founding rate. Tick the Founding Member lock-in box below — that's what locks your rate.</p>
+<div style="border:1.5px solid #F4511E;border-radius:12px;padding:14px;background:#FFF7F3;margin-bottom:18px">
+<label style="display:flex;gap:10px;align-items:flex-start;font-weight:600;font-size:14px;line-height:1.5;cursor:pointer"><input type="checkbox" id="orderLockinTop" style="margin-top:3px;width:18px;height:18px;flex:0 0 auto"><span>Yes — lock in my founding price for 12 months, billed monthly from launch. I understand my first month is free, and that if I cancel early I'll repay the discounts I've received.</span></label>
+</div>
 <div class="fcat" data-cat="dealers">
 <h3>Car dealers</h3>
 <div class="plans">

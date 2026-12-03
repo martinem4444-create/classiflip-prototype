@@ -96,6 +96,30 @@
     return null;
   }
 
+  /* Auth gate helpers (Dec 2, 2026 — Martin's QA catch). isSignedIn
+     mirrors cf-listings.js isLoggedIn(): the shared `loggedIn` flag
+     cf-auth.js sets on sign-in (and clears on sign-out). */
+  function isSignedIn() {
+    try { return typeof loggedIn !== 'undefined' && !!loggedIn; }
+    catch (e) { return false; }
+  }
+
+  /* Stash the pending Pay click so the sign-in round-trip can bring
+     the buyer straight back to this package. sessionStorage (not
+     localStorage) so an abandoned trip never pops the modal days
+     later; index.html only honours stashes younger than 30 min. */
+  function stashPendingPay(pkgKey) {
+    try {
+      var lockin = document.getElementById('orderLockin');
+      sessionStorage.setItem('cfPendingPay', JSON.stringify({
+        pkg: pkgKey,
+        label: (PACKAGES[pkgKey] && PACKAGES[pkgKey][0]) || pkgKey,
+        lockin: !!(lockin && lockin.checked),
+        at: Date.now()
+      }));
+    } catch (e) {}
+  }
+
   function el(id) { return document.getElementById(id); }
 
   function money(n) {
@@ -209,6 +233,29 @@
         if (lsel && lead.pkg && PACKAGES[lead.pkg]) { lsel.value = lead.pkg; updateAmount(); updateCategoryRow(); updateLockinRow(); }
         notice('Your founding claim came with you — check the details and press Reserve to lock your spot.');
         var lf = el('orderForm'); if (lf) lf.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  } catch (e) {}
+
+  /* Pending-pay return (Dec 2, 2026): a buyer sent to sign in from a
+     Pay click lands back here with their package still picked. */
+  try {
+    var ppRaw = sessionStorage.getItem('cfPendingPay');
+    if (ppRaw) {
+      sessionStorage.removeItem('cfPendingPay');
+      var pp = JSON.parse(ppRaw);
+      if (pp && pp.pkg && PACKAGES[pp.pkg]) {
+        var ppSel = el('orderPackage');
+        if (ppSel) { ppSel.value = pp.pkg; updateAmount(); updateCategoryRow(); updateLockinRow(); }
+        if (pp.lockin) {
+          ['orderLockin', 'orderLockinHero', 'orderLockinTop'].forEach(function (id) {
+            var b = document.getElementById(id);
+            if (b) b.checked = true;
+          });
+        }
+        notice('Welcome back — your ' + (pp.label || pp.pkg) + ' is still picked. Press Pay to finish.');
+        var ppForm = el('orderForm');
+        if (ppForm) ppForm.scrollIntoView({ behavior: 'smooth' });
       }
     }
   } catch (e) {}
@@ -607,6 +654,19 @@
         }
       }
       if (!STRIPE_AMOUNTS[pkgKey] || !PACKAGES[pkgKey]) return;
+      /* Auth gate (Dec 2, 2026 — Martin's QA catch): a Stripe payment
+         needs an account to attach the order to, so a signed-out
+         buyer goes to sign-up / sign-in on the Marketplace first.
+         Their package is stashed (see stashPendingPay); index.html
+         brings them straight back here after sign-in. Placed AFTER
+         every unknown-key fail-safe above, so a bad key still bails
+         to the plain link untouched. */
+      if (!isSignedIn()) {
+        ev.preventDefault();
+        stashPendingPay(pkgKey);
+        window.location.href = 'index.html';
+        return;
+      }
       ev.preventDefault();
       if (btn.dataset.cfStripeBusy) return;
       btn.dataset.cfStripeBusy = '1';

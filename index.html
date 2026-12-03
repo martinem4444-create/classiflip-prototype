@@ -99,7 +99,7 @@
 .listing-grid.list-view{grid-template-columns:1fr}.marketplace-shell.show-pricing .listing-grid.list-view{grid-template-columns:1fr}
 .listing-grid.list-view .listing{display:grid;grid-template-columns:150px minmax(0,1fr)}
 .listing-grid.list-view .listing-media{height:170px;aspect-ratio:auto;width:100%;flex:none;overflow:hidden}
-.listing-grid.list-view .listing-body{padding:12px 14px;min-width:0;overflow-wrap:anywhere}.listing-grid.list-view .listing-footer>*{white-space:normal;flex-shrink:1}
+.listing-grid.list-view .listing-body{padding:12px 14px;min-width:0;overflow-wrap:anywhere}.listing-grid.list-view .listing-footer>*{white-space:normal;flex-shrink:1}/* List-view hardening (Dec 2, 2026): the body column can never paint over the image column, and footer buttons shrink instead of colliding. No visual change when content fits. */.listing-grid.list-view .listing-body{overflow:hidden}.listing-grid.list-view .listing-footer>*{min-width:0}
 @media(max-width:560px){.listing-grid.list-view .listing{grid-template-columns:110px minmax(0,1fr)}.listing-grid.list-view .listing-media{height:120px;min-height:0;aspect-ratio:auto;width:100%;flex:none;overflow:hidden}}.listing{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--soft-shadow);position:relative}.listing-media{height:auto;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;background:var(--surface-2)}.listing-media[data-view]{cursor:pointer}.listing h3[data-view]{cursor:pointer}.map-card img[data-view]{cursor:pointer}.listing-media svg{width:80%;height:80%;filter:drop-shadow(0 14px 14px rgba(18,43,75,.16))}.listing-media img{width:100%;height:100%;object-fit:cover;display:block}/* Cars fields v1 (Nov 11, 2026) + detail seam hardening */
 .car-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .car-chips span{font-size:11px;font-weight:700;background:var(--soft,#f1f4f9);border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink)}
@@ -133,7 +133,7 @@
 #cfTicker:hover .cf-tick-track{animation-play-state:paused}
 @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 /* Price-drop badge (listings.prev_price; rendered by cfDropBadge in the reskin script) */
-.cf-drop-badge{position:absolute;left:10px;bottom:10px;z-index:2;background:#F4511E;color:#fff;font-weight:800;font-size:11.5px;line-height:1;padding:5px 9px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25)} .featured-visual img{width:100%;height:100%;object-fit:cover;display:block}.detail-visual img{width:100%;height:100%;object-fit:cover;display:block}.gallery-thumb img{width:100%;height:100%;object-fit:cover;display:block}.thread-listing-icon img{width:100%;height:100%;object-fit:cover;display:block}.listing:nth-child(1) .listing-media{background:#dce7f2}.listing:nth-child(2) .listing-media{background:#e8e1d8}.listing:nth-child(3) .listing-media{background:#d9e8e4}.listing:nth-child(4) .listing-media{background:#e7dfe7}.listing:nth-child(5) .listing-media{background:#e1e6ee}.listing:nth-child(6) .listing-media{background:#efe4dc}.save{position:absolute;top:10px;right:10px;width:35px;height:35px;border-radius:50%;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.92);color:#17345d;display:grid;place-items:center}.save span{font-size:21px;line-height:1;pointer-events:none}.save.saved{background:var(--orange);color:#fff;border-color:var(--orange)}
+.cf-drop-badge{position:absolute;left:10px;bottom:10px;z-index:2;background:#F4511E;color:#fff;font-weight:800;font-size:11.5px;line-height:1;padding:5px 9px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25)} .featured-visual img{width:100%;height:100%;object-fit:cover;display:block}.detail-visual img{width:100%;height:100%;object-fit:contain;display:block}.gallery-thumb img{width:100%;height:100%;object-fit:cover;display:block}.thread-listing-icon img{width:100%;height:100%;object-fit:cover;display:block}.listing:nth-child(1) .listing-media{background:#dce7f2}.listing:nth-child(2) .listing-media{background:#e8e1d8}.listing:nth-child(3) .listing-media{background:#d9e8e4}.listing:nth-child(4) .listing-media{background:#e7dfe7}.listing:nth-child(5) .listing-media{background:#e1e6ee}.listing:nth-child(6) .listing-media{background:#efe4dc}.save{position:absolute;top:10px;right:10px;width:35px;height:35px;border-radius:50%;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.92);color:#17345d;display:grid;place-items:center}.save span{font-size:21px;line-height:1;pointer-events:none}.save.saved{background:var(--orange);color:#fff;border-color:var(--orange)}
     .badge{position:absolute;left:10px;top:10px;padding:5px 8px;border-radius:6px;background:var(--navy);color:#fff;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.listing-body{padding:14px;min-width:0;overflow-wrap:anywhere}.price{font:800 20px/1.2 'Manrope';color:var(--orange);margin-bottom:4px}.listing h3{font:700 15px/1.3 'Manrope';margin:0 0 7px;overflow-wrap:anywhere}.meta{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px}.listing-footer{border-top:1px solid var(--line);margin-top:13px;padding-top:11px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px}
 .site-footer{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:24px;margin-top:28px;padding-top:24px}
 .site-footer h3{margin:0 0 10px;font:800 14px/1.2 'Manrope';color:var(--navy)}
@@ -712,6 +712,40 @@ function openMessageThread(x){
       document.getElementById('accountNotice').textContent=mode==='create'?'Create an account to message this seller. Your account is stored securely.':'Log in to message this seller. Your account is stored securely.';
       openModal('accountModal');
     }
+
+    /* Pending-pay return (Dec 2, 2026 — the advertise-pay auth gate):
+       a signed-out buyer who clicked Pay is sent here to sign in.
+       Open the account box for them, and once they are signed in
+       send them straight back to advertise-pay.html, where
+       cf-orders.js re-picks their stashed package. Stashes older
+       than 30 minutes are dropped silently — no stale modal pops. */
+    (function pendingPayReturn() {
+      var raw = null;
+      try { raw = sessionStorage.getItem('cfPendingPay'); } catch (e) {}
+      if (!raw) return;
+      var pp = null;
+      try { pp = JSON.parse(raw); } catch (e) {}
+      if (!pp || !pp.pkg || !pp.at || (Date.now() - pp.at) > 30 * 60 * 1000) {
+        try { sessionStorage.removeItem('cfPendingPay'); } catch (e) {}
+        return;
+      }
+      var label = pp.label || pp.pkg;
+      setAccountMode('login');
+      var n = document.getElementById('accountNotice');
+      if (n) n.textContent = 'Log in or create an account to finish paying — your ' + label + ' is saved and we will bring you straight back to pay.';
+      openModal('accountModal');
+      var tries = 0;
+      var t = setInterval(function () {
+        tries++;
+        var signedIn = false;
+        try { signedIn = (typeof loggedIn !== 'undefined' && !!loggedIn); } catch (e) {}
+        if (signedIn || tries >= 30) {
+          clearInterval(t);
+          if (signedIn) window.location.href = 'advertise-pay.html';
+        }
+      }, 500);
+    })();
+
     function renderPagination(totalPages){
       const pg=document.getElementById('pagination');
       if(totalPages<=1){pg.innerHTML='';pg.style.display='none';return;}
@@ -1074,7 +1108,7 @@ const _pb=['Rentals','Homes','Services'].includes(document.getElementById('adCat
       const galleryImage=e.target.closest('[data-gallery-image]');if(galleryImage){const index=galleryImage.dataset.galleryImage,main=document.getElementById('galleryMain');main.className=`detail-visual gallery-tone-${index}`;main.innerHTML=galleryImage.dataset.galleryPhoto?'<img src="'+galleryImage.dataset.galleryPhoto+'" alt="" loading="lazy">':icons[galleryImage.dataset.galleryIcon];const total=document.querySelectorAll('[data-gallery-image]').length||5;main.setAttribute('aria-label',`Image ${index} of ${total}`);const gc=document.getElementById('galleryCount');if(gc)gc.textContent=index+' / '+total;document.querySelectorAll('[data-gallery-image]').forEach(button=>button.classList.toggle('active',button===galleryImage));const gThumbs=Array.from(document.querySelectorAll('[data-gallery-image]'));if(gThumbs.length>5){let gAct=gThumbs.findIndex(b=>b.classList.contains('active'));if(gAct<0)gAct=0;const gStart=Math.min(Math.max(gAct-2,0),gThumbs.length-5);gThumbs.forEach((b,i)=>b.classList.toggle('gal-hidden',i<gStart||i>=gStart+5));}}
       const pcover=e.target.closest('[data-pcover]');if(pcover){const pi=Number(pcover.dataset.pcover);const moved=pendingPhotos.splice(pi,1);if(moved.length){pendingPhotos.unshift(moved[0]);renderPhotoStrip();}}
       const prm=e.target.closest('[data-prm]');if(prm){pendingPhotos.splice(Number(prm.dataset.prm),1);renderPhotoStrip();}
-      const pvPhoto=e.target.closest('[data-preview-photo]');if(pvPhoto){const ad=window._pendingAd;if(ad&&ad.photos&&ad.photos.length){const pidx=Number(pvPhoto.dataset.previewPhoto);const main=document.getElementById('galleryMain');if(main){main.innerHTML='<img src="'+ad.photos[pidx]+'" alt="" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:14px">';main.setAttribute('aria-label','Photo '+(pidx+1)+' of '+ad.photos.length);}document.querySelectorAll('[data-preview-photo]').forEach(b=>b.classList.toggle('active',b===pvPhoto));}}
+      const pvPhoto=e.target.closest('[data-preview-photo]');if(pvPhoto){const ad=window._pendingAd;if(ad&&ad.photos&&ad.photos.length){const pidx=Number(pvPhoto.dataset.previewPhoto);const main=document.getElementById('galleryMain');if(main){main.innerHTML='<img src="'+ad.photos[pidx]+'" alt="" style="width:100%;height:100%;object-fit:contain;display:block;border-radius:14px">';main.setAttribute('aria-label','Photo '+(pidx+1)+' of '+ad.photos.length);}document.querySelectorAll('[data-preview-photo]').forEach(b=>b.classList.toggle('active',b===pvPhoto));}}
       if(e.target.closest('[data-preview-edit]')){closeModals();openModal('postModal');}
       const byes=e.target.closest('[data-boost-yes]');if(byes){const ad2=listings.find(y=>y.id===Number(byes.dataset.boostYes));if(ad2)showBoostPayment(ad2);return}
       const bback=e.target.closest('[data-boost-back]');if(bback){const ad3=listings.find(y=>y.id===Number(bback.dataset.boostBack));if(ad3)showBoostOffer(ad3);return}
@@ -1168,7 +1202,7 @@ const _pb=['Rentals','Homes','Services'].includes(document.getElementById('adCat
       let gal;
       if(photos.length){
         const thumbs=photos.map((p,idx)=>'<button type="button" class="gallery-thumb'+(idx===0?' active':'')+'" data-preview-photo="'+idx+'" aria-label="Show photo '+(idx+1)+' of '+photos.length+'" style="padding:0"><img src="'+p+'" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></button>').join('');
-        gal='<div class="detail-gallery"><div class="detail-visual" id="galleryMain" aria-label="Photo 1 of '+photos.length+'" style="padding:0;display:block;min-height:0"><img src="'+photos[0]+'" alt="" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:14px"></div>'+(photos.length>1?'<div class="gallery-thumbs" aria-label="Listing photos">'+thumbs+'</div>':'')+'</div>';
+        gal='<div class="detail-gallery"><div class="detail-visual" id="galleryMain" aria-label="Photo 1 of '+photos.length+'" style="padding:0;display:block;min-height:0"><img src="'+photos[0]+'" alt="" style="width:100%;height:100%;object-fit:contain;display:block;border-radius:14px"></div>'+(photos.length>1?'<div class="gallery-thumbs" aria-label="Listing photos">'+thumbs+'</div>':'')+'</div>';
       }else{
         gal=galleryMarkup(ad);
       }

@@ -422,6 +422,17 @@ html:not([data-theme="light"]) .cftabs a.on{color:#FF6B35}
           </div>
           <div class="dealer-actions"><button class="primary" id="homeSalePostBtn">Preview a home listing</button><a class="explore-packages" href="advertise.html">Explore packages →</a><small>Agent listings and paid placements are clearly labelled.</small></div>
         </aside>
+        <!-- CF advertise card v26 (Dec 6, 2026): sticky navy "Advertise your business on ClassiFlip" card for All + free categories, reusing .dealer-panel (sticky top:92px, stacks below on mobile). Heading wording per Martin: "on ClassiFlip", not just "on Flip". Shows whenever no category-specific panel shows. CTA goes to advertise.html. -->
+        <aside class="dealer-panel" id="advertisePosting" aria-labelledby="advertisePostingTitle" hidden>
+          <div class="dealer-copy">
+            <h2 id="advertisePostingTitle">Advertise your business on ClassiFlip</h2>
+            <p>Put your business in front of buyers across Canada — starting with your own neighbourhood.</p>
+            <div class="dealer-rule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span>Your storefront, live in minutes</span></div>
+            <div class="dealer-rule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span>Reach buyers already looking to buy</span></div>
+            <div class="dealer-rule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span><strong>Free to post</strong><br>No commission on sales</span></div>
+          </div>
+          <div class="dealer-actions"><button class="primary" onclick="location.href='advertise.html'">See advertising options</button><a class="explore-packages" href="advertise.html">Explore packages →</a><small>Packages from $8.99 · Founding spots available.</small></div>
+        </aside>
       </div>
     </section>
 
@@ -573,13 +584,15 @@ html:not([data-theme="light"]) .cftabs a.on{color:#FF6B35}
     function updateAccountUI(){document.getElementById('savedBtn').style.display=loggedIn?'':'none';document.getElementById('postAdBtn').hidden=!loggedIn;document.getElementById('dashLink').hidden=!loggedIn;document.getElementById('msgsLink').hidden=!loggedIn;const _set=(id,txt)=>{const el=document.getElementById(id);if(el)el.textContent=loggedIn?txt:'Create account';};_set('dealerPostBtn','Preview a car listing');_set('servicePostBtn','Preview a service listing');_set('rentalPostBtn','Preview a rental listing');_set('homeSalePostBtn','Preview a home listing')}
     function updateMarketplaceView(){
       const showJobs=currentCategory==='Jobs'&&!savedOnly,showCars=currentCategory==='Cars'&&!savedOnly,showServices=currentCategory==='Services'&&!savedOnly,showRentals=currentCategory==='Rentals'&&!savedOnly,showHomes=currentCategory==='Homes'&&!savedOnly;
+      const showAdvertise=!savedOnly&&!showJobs&&!showCars&&!showServices&&!showRentals&&!showHomes; /* v26: All + free categories get the advertise card */
       document.getElementById('marketplace').hidden=showJobs;
       document.getElementById('jobs').hidden=!showJobs;
-      document.getElementById('marketplaceShell').classList.toggle('show-pricing',showCars||showServices||showRentals||showHomes);
+      document.getElementById('marketplaceShell').classList.toggle('show-pricing',showCars||showServices||showRentals||showHomes||showAdvertise);
       document.getElementById('autoPosting').hidden=!showCars;
       document.getElementById('servicePosting').hidden=!showServices;
       document.getElementById('rentalPosting').hidden=!showRentals;
       document.getElementById('homeSalePosting').hidden=!showHomes;
+      document.getElementById('advertisePosting').hidden=!showAdvertise;
       const title=document.getElementById('listingTitle'),subtitle=document.getElementById('listingSubtitle');
       if(savedOnly){title.textContent='Saved listings';subtitle.textContent='Your favourite marketplace finds in one place.'}
       else if(showCars){title.textContent='Cars & vehicles';subtitle.textContent='Sample car ads show the $5 bump and $10 featured upgrade clearly.'}

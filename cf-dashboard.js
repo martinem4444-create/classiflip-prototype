@@ -3209,6 +3209,10 @@
       } catch (e13) { if (!pkgAutoApproved) autoApproved = false; }
       if (!autoApproved) {
         notifyAdminPendingAdD(client, { listing_id: newId, title: title, category: st.category, price: price });
+      } else {
+        /* Ad-live email (Dec 5, 2026): auto-approved ads never pass the
+           admin Approve tap, so fire the live email here instead. */
+        notifyBuyer('notify-buyer-ad-live', { listing_id: newId });
       }
       closeRealEditor();
       try { if (typeof closeM === 'function') closeM('mEditor'); } catch (e14) {}

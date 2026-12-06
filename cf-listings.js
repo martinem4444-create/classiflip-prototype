@@ -186,6 +186,28 @@
     } catch (e) {}
   }
 
+
+  /* Buyer "ad is live" email (Dec 5, 2026): when a package holder's ad
+     auto-approves, there is no admin Approve tap to fire the email — so
+     the post flow fires it itself, same fire-and-forget pattern as the
+     admin pending-ad email above. The function reads the listing row and
+     emails the seller; failure is silent by design. */
+  function notifyBuyerAdLive(listing) {
+    try {
+      var client = getClient();
+      if (!client) return;
+      client.auth.getSession().then(function (s) {
+        var token = s && s.data && s.data.session && s.data.session.access_token;
+        if (!token) return;
+        fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/notify-buyer-ad-live', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify({ listing_id: listing.id })
+        }).catch(function () {});
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
   /* Data URL (canvas JPEG from the picker's pendingPhotos) -> Blob.
      Manual decode: no fetch dependency, works in every webview. */
   function dataUrlToBlob(dataUrl) {
@@ -824,6 +846,14 @@
       try {
         if (ins.data && ins.data.id && !autoApproved) {
           notifyAdminPendingAd({ id: ins.data.id, title: title, category: newRow.category, price: price });
+        }
+      } catch (e) {}
+      /* Ad-live email for auto-approved ads (Dec 5, 2026): the admin
+         Approve tap fires this for pending ads; auto-approved ads never
+         see that tap, so fire it here instead. */
+      try {
+        if (ins.data && ins.data.id && autoApproved) {
+          notifyBuyerAdLive({ id: ins.data.id });
         }
       } catch (e) {}
       /* Boost-at-post reserve: a Pending boosts row for the new

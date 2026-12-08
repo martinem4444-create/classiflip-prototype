@@ -1,5 +1,6 @@
-/* ClassiFlip real listings v1.19 — Supabase (marketplace-dev). Preview restored + multi-photo upload + post lands on View All + real rows marked LIVE LISTING + demo filler merged below real ads + step 5 Boost pinning + FCFS boost ordering (v1.9) + marketplace real boost button (v1.9) + package-default (v1.10) + dealer pages (v1.11) + dealer-choice gate (v1.12) + holder postNotice hide (v1.13) + v1.14 small-fix batch: fail message survives the modal reopen (was overwritten by the form updater) + business stats (v1.15): per-ad impressions/clicks recorded for the dashboard. + v1.17: mapRow passes created_at through for the marketplace fair-rotation ordering (Nov 8, 2026).
+/* ClassiFlip real listings v1.21 — Supabase (marketplace-dev). Preview restored + multi-photo upload + post lands on View All + real rows marked LIVE LISTING + demo filler merged below real ads + step 5 Boost pinning + FCFS boost ordering (v1.9) + marketplace real boost button (v1.9) + package-default (v1.10) + dealer pages (v1.11) + dealer-choice gate (v1.12) + holder postNotice hide (v1.13) + v1.14 small-fix batch: fail message survives the modal reopen (was overwritten by the form updater) + business stats (v1.15): per-ad impressions/clicks recorded for the dashboard. + v1.17: mapRow passes created_at through for the marketplace fair-rotation ordering (Nov 8, 2026).
  * Step 4: new posts insert as status='pending' (approval gate — hidden from the public fetch until an admin approves) + admin email notification via the notify-admin-pending-ad Edge Function (no key in site code).
+ * v1.21 (Nov 25, 2026): package-holder auto-approve — a seller holding an Active, unexpired package for the ad's category (dashboard label map, see pkgCategoryOf) with quota left inserts as status='active' instead and gets no admin email; the success UI says the ad is live. The step-4 guard trigger permits that one transition for matching package holders once cf-pkg-autoapprove-migration.sql has run (ships with this version).
  *
  * WHAT IT DOES:
  * - On page load, fetches listings with status 'active' (newest first)
@@ -166,7 +167,7 @@
   /* Step 4 admin email (fire-and-forget): after a successful pending
      insert, ping the notify-admin-pending-ad Edge Function, which
      verifies the caller's Supabase JWT server-side and emails ONLY the
-     fixed admin address (hello@classiflip.com) via Resend. No key lives
+     fixed admin address (mm905media@gmail.com) via Resend. No key lives
      in this file, and the browser never calls api.resend.com directly
      (Resend blocks browser calls; the repo is public). Email failure
      is silent by design — the ad is pending regardless. */
@@ -181,28 +182,6 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
           body: JSON.stringify({ listing_id: listing.id, title: listing.title, category: listing.category, price: listing.price })
-        }).catch(function () {});
-      }).catch(function () {});
-    } catch (e) {}
-  }
-
-
-  /* Buyer "ad is live" email (Dec 5, 2026): when a package holder's ad
-     auto-approves, there is no admin Approve tap to fire the email — so
-     the post flow fires it itself, same fire-and-forget pattern as the
-     admin pending-ad email above. The function reads the listing row and
-     emails the seller; failure is silent by design. */
-  function notifyBuyerAdLive(listing) {
-    try {
-      var client = getClient();
-      if (!client) return;
-      client.auth.getSession().then(function (s) {
-        var token = s && s.data && s.data.session && s.data.session.access_token;
-        if (!token) return;
-        fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/notify-buyer-ad-live', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-          body: JSON.stringify({ listing_id: listing.id })
         }).catch(function () {});
       }).catch(function () {});
     } catch (e) {}
@@ -232,6 +211,63 @@
       return null;
     }
   }
+
+
+  /* Thumbnails (Nov 13, 2026): every uploaded photo also gets a
+     640x480 sibling object named <file>-t.jpg. Cards, the carousel
+     and other small renders use the thumb; the detail gallery keeps
+     the full-size original. Server-side image transforms are not
+     enabled on this Supabase plan (403 FeatureNotEnabled), so thumbs
+     are made in the browser at upload time. */
+  function thumbUrlFor(url) {
+    try {
+      var u = String(url || '');
+      if (u.indexOf('/listing-photos/') === -1) return url;
+      if (/-t\.(jpe?g|png)$/i.test(u)) return url;
+      return u.replace(/\.(jpe?g|png)$/i, '-t.$1');
+    } catch (e) { return url; }
+  }
+  window.CFThumbUrl = thumbUrlFor;
+  function thumbPathFor(path) {
+    return String(path).replace(/\.(jpe?g|png)$/i, '-t.$1');
+  }
+  /* 1200x900 cropper data URL -> 640x480 JPEG blob (null on failure).
+     Best-effort by design: a failed thumb never fails a post. */
+  function makeThumbBlob(dataUrl) {
+    return new Promise(function (resolve) {
+      try {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var c = document.createElement('canvas');
+            c.width = 640; c.height = 480;
+            var ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0, 640, 480);
+            if (c.toBlob) { c.toBlob(function (b) { resolve(b || null); }, 'image/jpeg', 0.8); }
+            else { resolve(dataUrlToBlob(c.toDataURL('image/jpeg', 0.8))); }
+          } catch (e) { resolve(null); }
+        };
+        img.onerror = function () { resolve(null); };
+        img.src = dataUrl;
+      } catch (e) { resolve(null); }
+    });
+  }
+  /* Fallback: an <img> pointed at a thumb that does not exist (photos
+     posted before thumbs) swaps ONCE to the full-size original.
+     Capture phase because img error events do not bubble. */
+  try {
+    if (!window.__cfThumbFallback) {
+      window.__cfThumbFallback = true;
+      document.addEventListener('error', function (ev) {
+        var t = ev && ev.target;
+        if (!t || t.tagName !== 'IMG' || t.__cfFullTried) return;
+        var s = t.getAttribute('src') || '';
+        if (s.indexOf('/listing-photos/') === -1 || !/-t\.(jpe?g|png)$/i.test(s)) return;
+        t.__cfFullTried = true;
+        t.src = s.replace(/-t(\.(?:jpe?g|png))$/i, '$1');
+      }, true);
+    }
+  } catch (e) {}
 
   /* Same category -> icon mapping the page's own collectAdForm uses,
      so a real row renders through the card template without a photo. */
@@ -378,9 +414,6 @@
     } catch (e) {}
   }
 
-  /* Fetch active listings, newest first. Returns true only when the
-     page was actually switched to database rows; false means "leave
-     the demo listings exactly as they are". */
   /* Reskin v1 (Nov 25, 2026): "Just flipped" ticker. Populates the
      #cfTicker strip (index.html, under the hero) with the newest
      active listings from the fetch that just succeeded — rows arrive
@@ -410,6 +443,9 @@
     strip.hidden = false;
   }
 
+  /* Fetch active listings, newest first. Returns true only when the
+     page was actually switched to database rows; false means "leave
+     the demo listings exactly as they are". */
   async function refreshListings() {
     var client = getClient();
     if (!client) return false;
@@ -694,9 +730,11 @@
          uploads to the listing-photos bucket, in picker order, BEFORE
          the listing insert, so a failed upload stops the post (real
          error shown, form kept) instead of posting photo-less or
-         partial by accident. Cap: 8 photos — the picker already caps
-         at 8, this is the backstop with a clear message. */
-      var MAX_PHOTOS = 8;
+         partial by accident. Caps by category (Cars 20, Homes 40,
+         everything else 8) — the picker already caps, this is the
+         backstop with a clear message. */
+      var _capEl = document.getElementById('adCategory');
+      var MAX_PHOTOS = (_capEl && _capEl.value === 'Cars') ? 20 : (_capEl && _capEl.value === 'Homes') ? 40 : 8;
       var picked = [];
       try {
         if (typeof pendingPhotos !== 'undefined' && pendingPhotos.length) picked = pendingPhotos.slice();
@@ -706,6 +744,7 @@
         return;
       }
       var uploaded = []; /* [{ path, url }] in picker order (0 = cover) */
+      var thumbPaths = []; /* -t.jpg siblings; same rollback fate as uploaded */
       try {
         for (var pi = 0; pi < picked.length; pi++) {
           var blob = dataUrlToBlob(picked[pi]);
@@ -717,12 +756,21 @@
           var purl = pub && pub.data && pub.data.publicUrl ? pub.data.publicUrl : null;
           if (!purl) throw new Error('Could not get a public link for photo ' + (pi + 1) + '.');
           uploaded.push({ path: photoPath, url: purl });
+          /* Thumbnail sibling (best-effort; never fails the post). */
+          try {
+            var tBlob = await makeThumbBlob(picked[pi]);
+            if (tBlob) {
+              var tPath = thumbPathFor(photoPath);
+              var tup = await client.storage.from('listing-photos').upload(tPath, tBlob, { contentType: 'image/jpeg', upsert: false });
+              if (!tup.error) thumbPaths.push(tPath);
+            }
+          } catch (te) {}
         }
       } catch (upErr) {
         /* Roll back any objects already uploaded, then surface the
            real error through the outer catch (form kept for retry). */
         try {
-          if (uploaded.length) await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }));
+          if (uploaded.length) await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }).concat(thumbPaths));
         } catch (e) {}
         throw upErr;
       }
@@ -739,7 +787,10 @@
         location: document.getElementById('adLocation').value.trim() || 'Mississauga, ON',
         /* Step 4 approval gate: pending, NOT active. The public fetch
            reads only status='active' rows (and the seller's own rows),
-           so a pending ad stays hidden until an admin approves it. */
+           so a pending ad stays hidden until an admin approves it.
+           The package-holder check right before the insert flips
+           this to 'active' when the seller's package covers the
+           category (v1.21). */
         status: 'pending'
       };
       if (photoUrl) newRow.photo_url = photoUrl;
@@ -780,6 +831,43 @@
         var pd = window.__cfPkgDefault;
         if (pd && pd.orderId && pd.category === newRow.category) newRow.order_id = pd.orderId;
       } catch (e) {}
+      /* Package-holder auto-approve (v1.21, Nov 25, 2026 — Martin's
+         ruling: package holders post straight to live). When the
+         seller holds an Active, unexpired package whose category —
+         per pkgCategoryOf (the dashboard's label map) — matches this
+         ad's category, AND that package still has quota (the same
+         order_id count pkgRefresh runs), the row inserts as
+         'active' instead of 'pending'. pkgFetchOrders is the same
+         orders read the form default uses (Active + expires_at in
+         the future, newest first). The step-4 guard trigger allows
+         exactly this transition for matching package holders once
+         cf-pkg-autoapprove-migration.sql has run — this file ships
+         with that migration. Any check failure or no-match leaves
+         the ad pending, exactly as today. Categories with no
+         packages (Clothes, Computers, Electronics, Home, Sports,
+         Tools, Free) can never match a label, so they always queue. */
+      var pkgAutoApproved = false;
+      try {
+        var myOrders = await pkgFetchOrders(client, user.id);
+        var matchOrder = null;
+        for (var moi = 0; moi < myOrders.length; moi++) {
+          if (pkgCategoryOf(myOrders[moi].package) === newRow.category) { matchOrder = myOrders[moi]; break; }
+        }
+        if (matchOrder) {
+          var mLimit = pkgQuotaOf(matchOrder.package);
+          if (mLimit === Infinity) {
+            pkgAutoApproved = true;
+          } else {
+            var mCnt = await client.from('listings')
+              .select('id', { count: 'exact', head: true })
+              .eq('order_id', matchOrder.id)
+              .in('status', ['active', 'pending']);
+            if (mCnt.error) throw mCnt.error;
+            pkgAutoApproved = (typeof mCnt.count === 'number' && mCnt.count < mLimit);
+          }
+        }
+      } catch (e) { pkgAutoApproved = false; }
+      if (pkgAutoApproved) newRow.status = 'active';
       var ins = await client.from('listings').insert([newRow]).select().single();
       if (ins.error && newRow.specs && /specs/i.test(ins.error.message || '')) {
         /* Specs column missing (Cars migration not pasted yet):
@@ -806,7 +894,7 @@
         /* Listing insert failed after uploads: remove the objects so
            no orphaned storage is left behind. */
         try {
-          if (uploaded.length) await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }));
+          if (uploaded.length) await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }).concat(thumbPaths));
         } catch (e) {}
         if (ins.error) throw ins.error;
         throw new Error('Could not create your ad. Please try again.');
@@ -822,38 +910,33 @@
         var phIns = await client.from('listing_photos').insert(photoRows);
         if (phIns.error) {
           try { await client.from('listings').delete().eq('id', ins.data.id); } catch (e) {}
-          try { await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; })); } catch (e) {}
+          try { await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }).concat(thumbPaths)); } catch (e) {}
           throw phIns.error;
         }
       }
-      /* Auto-moderation safety net (cf-auto-moderate.js v1, OFF by
-         default): if the switch is on and this is a clean trusted-
-         seller ad, flip it to active now; otherwise it stays pending
-         and the admin email below fires exactly as before. A failed
-         check or update always leaves the ad pending — never live. */
-      var autoApproved = false;
+      /* A package-holder ad (v1.21) was already inserted active —
+         it skips the safety net entirely. Otherwise the auto-
+         moderation safety net (cf-auto-moderate.js v1, OFF by
+         default) gets its chance: if the switch is on and this is a
+         clean trusted-seller ad, flip it to active now; otherwise
+         it stays pending and the admin email below fires exactly as
+         before. A failed check or update always leaves the ad
+         pending — never live. */
+      var autoApproved = pkgAutoApproved;
       try {
-        if (window.CFAutoMod && typeof window.CFAutoMod.tryAutoApprove === 'function') {
+        if (!autoApproved && window.CFAutoMod && typeof window.CFAutoMod.tryAutoApprove === 'function') {
           autoApproved = await window.CFAutoMod.tryAutoApprove(client, user, ins.data.id, {
             title: title,
             description: document.getElementById('adDescription').value.trim(),
             category: newRow.category, price: price, photo_url: photoUrl
           });
         }
-      } catch (e) { autoApproved = false; }
+      } catch (e) { if (!pkgAutoApproved) autoApproved = false; }
       /* Admin email: fire-and-forget, never blocks the post flow.
          Skipped for auto-approved ads — there is nothing pending. */
       try {
         if (ins.data && ins.data.id && !autoApproved) {
           notifyAdminPendingAd({ id: ins.data.id, title: title, category: newRow.category, price: price });
-        }
-      } catch (e) {}
-      /* Ad-live email for auto-approved ads (Dec 5, 2026): the admin
-         Approve tap fires this for pending ads; auto-approved ads never
-         see that tap, so fire it here instead. */
-      try {
-        if (ins.data && ins.data.id && autoApproved) {
-          notifyBuyerAdLive({ id: ins.data.id });
         }
       } catch (e) {}
       /* Boost-at-post reserve: a Pending boosts row for the new
@@ -902,8 +985,10 @@
          (the page's demo post did), so a stale category could leave
          the grid empty after posting. Clicking the page's own All chip
          resets category, search and Saved through its own handler.
-         Note: the new ad itself will NOT appear here until an admin
-         approves it — that is the approval gate working as intended. */
+         Note: a pending ad will NOT appear here until an admin
+         approves it — that is the approval gate working as intended.
+         A package-holder's auto-approved ad is already active, so
+         the refresh above lands it in the grid right away. */
       try {
         var allChip = document.querySelector('[data-category="All"]');
         if (allChip) allChip.click();
@@ -924,15 +1009,17 @@
             '<div style="max-width:440px;margin:0 auto;text-align:center">' +
             '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
             '<h3 style="margin:10px 0 6px">Boost reserved — send $2.99 to activate it</h3>' +
-            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
+            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
             (autoApproved ? 'Your ad is live now — Martin activates your boost, and it then runs 7 days, pinned first in its category.</p>' : 'Your ad is still pending approval — Martin activates your boost once the ad is approved, and it then runs 7 days, pinned first in its category.</p>') +
             '<p>Boost ref: <b>' + safe(boostCode) + '</b> · Ad: ' + safe(title) + '</p>' +
-            '<button class="primary" id="cfPostBoostDone">Done</button>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfPostBoostDone">Done</button><button class="ghost" id="cfPostBoostAnother">Post another ad</button></div>' +
             '</div>';
           if (typeof closeModals === 'function') closeModals();
           if (typeof openModal === 'function') openModal('detailModal');
           var _bd = document.getElementById('cfPostBoostDone');
           if (_bd && typeof closeModals === 'function') _bd.addEventListener('click', function () { closeModals(); });
+          var _ba = document.getElementById('cfPostBoostAnother');
+          if (_ba && typeof openModal === 'function') _ba.addEventListener('click', function () { if (typeof closeModals === 'function') closeModals(); openModal('postModal'); });
           try { playMarketplaceBoostSound(); } catch (e4) {}
         } catch (e) {}
       } else {
@@ -959,16 +1046,181 @@
               : '<p>Every ad gets a quick human check before it goes public — that is how ClassiFlip stays free of spam and scams. Once your ad is approved it appears on the marketplace, and we will email you. There is nothing else you need to do.</p>') +
             (boostErr ? '<p style="color:var(--muted)">Note: the Boost reservation did not go through — you can boost the ad from your dashboard once it is live.</p>' : '') +
             '<p>Ad: <b>' + safe(title) + '</b></p>' +
-            '<button class="primary" id="cfPostDoneBtn">Done</button>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfPostAnotherBtn">Post another ad</button><button class="ghost" id="cfPostDashBtn">Back to dashboard</button><button class="ghost" id="cfPostDoneBtn">Done</button></div>' +
             '</div>';
           if (typeof closeModals === 'function') closeModals();
           if (typeof openModal === 'function') openModal('detailModal');
           var _pd = document.getElementById('cfPostDoneBtn');
           if (_pd && typeof closeModals === 'function') _pd.addEventListener('click', function () { closeModals(); });
+          var _pa = document.getElementById('cfPostAnotherBtn');
+          if (_pa && typeof openModal === 'function') _pa.addEventListener('click', function () { if (typeof closeModals === 'function') closeModals(); openModal('postModal'); });
+          var _pg = document.getElementById('cfPostDashBtn');
+          if (_pg) _pg.addEventListener('click', function () { location.href = 'dashboard.html'; });
         } catch (e) {}
       }
     } catch (err) {
       fail('Could not post your ad: ' + (err && err.message ? err.message : 'Something went wrong. Please try again.'));
+    }
+  }
+
+
+  /* Save draft (Nov 26, 2026 - Martin's ask after losing a
+     half-typed Services ad to the Enter-key bounce): the post form
+     used to save NOTHING until Post, so any interruption lost the
+     ad. saveDraft() is postAd()'s lenient twin: no title, price or
+     spec validation (a draft is allowed to be half done - title
+     defaults to 'Untitled draft', price to 0, specs ride only when
+     their collector returns cleanly), photos upload exactly like a
+     real post, and the row inserts with status='draft' (needs
+     cf-drafts-migration.sql - the status check constraint). No
+     package attach, no boost, no auto-approve, no admin email: a
+     draft is private to the seller until they finish it from
+     Dashboard -> My Ads (Continue -> Post ad), where the editor's
+     save runs the normal post rules. The self-approve guard
+     trigger only blocks transitions INTO 'active', so a draft
+     insert passes untouched, and the public fetch is active-only,
+     so a draft can never leak onto the marketplace. */
+  async function saveDraft() {
+    var noticeEl = document.getElementById('postNotice');
+    function fail(msg) {
+      if (noticeEl) { noticeEl.textContent = msg; noticeEl.style.display = ''; }
+    }
+    try {
+      var client = getClient();
+      if (!client) { fail('Could not save your draft: not connected. Please reload the page and try again.'); return; }
+      var userRes = await client.auth.getUser();
+      var user = userRes && userRes.data && userRes.data.user;
+      if (!user) { fail('Could not save your draft: you are not signed in. Please log in again.'); return; }
+      var title = document.getElementById('adTitle').value.trim() || 'Untitled draft';
+      var price = Number(document.getElementById('adPrice').value);
+      if (isNaN(price) || price < 0) price = 0;
+      var category = document.getElementById('adCategory').value;
+      /* Specs: collect-only, never validated - a half-filled Cars /
+         Homes / Services section still drafts; the editor enforces
+         the required fields later, when the draft is posted. */
+      var specs = null;
+      try { if (category === 'Cars') specs = collectCarSpecs(); } catch (e) { specs = null; }
+      try { if (category === 'Homes' || category === 'Rentals') specs = collectHomeSpecs(); } catch (e) { specs = null; }
+      try { if (category === 'Services') specs = collectSvcSpecs(); } catch (e) { specs = null; }
+      var _capEl2 = document.getElementById('adCategory');
+      var MAX_PHOTOS = (_capEl2 && _capEl2.value === 'Cars') ? 20 : (_capEl2 && _capEl2.value === 'Homes') ? 40 : 8;
+      var picked = [];
+      try {
+        if (typeof pendingPhotos !== 'undefined' && pendingPhotos.length) picked = pendingPhotos.slice();
+      } catch (e) {}
+      if (picked.length > MAX_PHOTOS) {
+        fail('You can add up to ' + MAX_PHOTOS + ' photos per ad - please remove ' + (picked.length - MAX_PHOTOS) + ' and try again.');
+        return;
+      }
+      var uploaded = [];
+      var thumbPaths = [];
+      try {
+        for (var pi = 0; pi < picked.length; pi++) {
+          var blob = dataUrlToBlob(picked[pi]);
+          if (!blob) throw new Error('Could not read photo ' + (pi + 1) + '. Please pick it again.');
+          var photoPath = user.id + '/' + Date.now() + '-' + pi + '.jpg';
+          var up = await client.storage.from('listing-photos').upload(photoPath, blob, { contentType: 'image/jpeg', upsert: false });
+          if (up.error) throw up.error;
+          var pub = client.storage.from('listing-photos').getPublicUrl(photoPath);
+          var purl = pub && pub.data && pub.data.publicUrl ? pub.data.publicUrl : null;
+          if (!purl) throw new Error('Could not get a public link for photo ' + (pi + 1) + '.');
+          uploaded.push({ path: photoPath, url: purl });
+          try {
+            var tBlob = await makeThumbBlob(picked[pi]);
+            if (tBlob) {
+              var tPath = thumbPathFor(photoPath);
+              var tup = await client.storage.from('listing-photos').upload(tPath, tBlob, { contentType: 'image/jpeg', upsert: false });
+              if (!tup.error) thumbPaths.push(tPath);
+            }
+          } catch (te) {}
+        }
+      } catch (upErr) {
+        try {
+          if (uploaded.length) await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }).concat(thumbPaths));
+        } catch (e) {}
+        throw upErr;
+      }
+      var photoUrl = uploaded.length ? uploaded[0].url : null;
+      var newRow = {
+        seller_id: user.id,
+        title: title,
+        description: document.getElementById('adDescription').value.trim(),
+        price: price,
+        category: category,
+        location: document.getElementById('adLocation').value.trim() || 'Mississauga, ON',
+        status: 'draft'
+      };
+      if (photoUrl) newRow.photo_url = photoUrl;
+      if (category !== 'Cars' && category !== 'Homes' && category !== 'Rentals') newRow.condition = document.getElementById('adCondition').value;
+      if (specs) newRow.specs = specs;
+      try {
+        if (category === 'Homes' || category === 'Rentals') {
+          var _aoEl2 = document.getElementById('adAreaOnly');
+          newRow.show_area_only = !!(_aoEl2 && _aoEl2.checked);
+          var _pk3 = window.__cfAddrPick;
+          if (_pk3 && _pk3.text) { newRow.address_text = _pk3.text; newRow.latitude = _pk3.lat; newRow.longitude = _pk3.lng; }
+        }
+      } catch (e) {}
+      try {
+        var _tagsEl2 = document.getElementById('adTags');
+        var _tags2 = _tagsEl2 ? parseTags(_tagsEl2.value) : [];
+        if (_tags2.length) newRow.tags = _tags2;
+      } catch (e) {}
+      var ins = await client.from('listings').insert([newRow]).select().single();
+      if (ins.error && newRow.specs && /specs/i.test(ins.error.message || '')) {
+        delete newRow.specs;
+        ins = await client.from('listings').insert([newRow]).select().single();
+      }
+      if (ins.error && (newRow.address_text !== undefined || newRow.show_area_only !== undefined) && /address_text|latitude|longitude|show_area_only/i.test(ins.error.message || '')) {
+        delete newRow.address_text; delete newRow.latitude; delete newRow.longitude; delete newRow.show_area_only;
+        ins = await client.from('listings').insert([newRow]).select().single();
+      }
+      if (ins.error || !ins.data || !ins.data.id) {
+        try {
+          if (uploaded.length) await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }).concat(thumbPaths));
+        } catch (e) {}
+        if (ins.error) throw ins.error;
+        throw new Error('Could not save your draft. Please try again.');
+      }
+      if (uploaded.length) {
+        var photoRows = uploaded.map(function (u, idx) {
+          return { listing_id: ins.data.id, photo_url: u.url, position: idx };
+        });
+        var phIns = await client.from('listing_photos').insert(photoRows);
+        if (phIns.error) {
+          try { await client.from('listings').delete().eq('id', ins.data.id); } catch (e) {}
+          try { await client.storage.from('listing-photos').remove(uploaded.map(function (u) { return u.path; }).concat(thumbPaths)); } catch (e) {}
+          throw phIns.error;
+        }
+      }
+      var form = document.getElementById('postForm');
+      if (form) form.reset();
+      try {
+        if (typeof pendingPhotos !== 'undefined') pendingPhotos = [];
+        if (typeof renderPhotoStrip === 'function') renderPhotoStrip();
+      } catch (e) {}
+      if (typeof closeModals === 'function') closeModals();
+      var rn2 = document.getElementById('resultsNote');
+      if (rn2) rn2.textContent = 'Draft saved - find it any time in Dashboard -> My Ads.';
+      try {
+        document.getElementById('detailTitle').textContent = 'Draft saved';
+        document.getElementById('detailBody').innerHTML =
+          '<div style="max-width:440px;margin:0 auto;text-align:center">' +
+          '<div style="line-height:1"><svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="var(--navy-2)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></div>' +
+          '<div style="margin:12px 0 6px"><span style="display:inline-block;padding:7px 16px;border-radius:999px;font-weight:800;font-size:13px;letter-spacing:.5px;color:#fff;background:var(--navy-2)">DRAFT SAVED</span></div>' +
+          '<h3 style="margin:8px 0 6px">Your draft is saved</h3>' +
+          '<p>It is private - only you can see it. Finish it any time from <b>Dashboard -&gt; My Ads</b>: tap <b>Continue</b>, polish it, then hit <b>Post ad</b>.</p>' +
+          '<p>Ad: <b>' + title.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</b></p>' +
+          '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfDraftDashBtn">Go to My Ads</button><button class="ghost" id="cfDraftDoneBtn">Done</button></div>' +
+          '</div>';
+        if (typeof openModal === 'function') openModal('detailModal');
+        var _dd = document.getElementById('cfDraftDoneBtn');
+        if (_dd && typeof closeModals === 'function') _dd.addEventListener('click', function () { closeModals(); });
+        var _dg = document.getElementById('cfDraftDashBtn');
+        if (_dg) _dg.addEventListener('click', function () { location.href = 'dashboard.html'; });
+      } catch (e) {}
+    } catch (err) {
+      fail('Could not save your draft: ' + (err && err.message ? err.message : 'Something went wrong. Please try again.'));
     }
   }
 
@@ -1001,6 +1253,26 @@
     if (l.indexOf('Jobs') === 0) return 'jobs';
     return null; /* Founding + anything else: no family in v1 */
   }
+  /* Package-holder auto-approve (Nov 25, 2026): package label ->
+     listing category, mirroring cf-dashboard.js categoryOfPackageD
+     regex-for-regex so the post flow, the dashboard and the
+     cf_block_self_approve trigger all agree on which package covers
+     which category: Dealer->Cars, Agent->Homes, Rentals->Rentals,
+     Services->Services, Jobs->Jobs. Founding labels carry the same
+     lead words, so they map too. (pkgFamilyOf above is the older
+     family map the form-default flow uses; the two differ in the
+     Agent/Rentals corner — for auto-approval the dashboard map
+     wins, per Martin's ruling: Homes packages cover Homes,
+     Rentals packages cover Rentals.) */
+  function pkgCategoryOf(pkgLabel) {
+    var n = String(pkgLabel || '');
+    if (/dealer/i.test(n)) return 'Cars';
+    if (/agent/i.test(n)) return 'Homes';
+    if (/rental/i.test(n)) return 'Rentals';
+    if (/service/i.test(n)) return 'Services';
+    if (/job/i.test(n)) return 'Jobs';
+    return null;
+  }
   function pkgQuotaOf(pkgLabel) {
     var l = String(pkgLabel || '');
     if (l.indexOf('Unlimited') !== -1) return Infinity;
@@ -1010,10 +1282,7 @@
   }
   function pkgMoney(n) {
     try {
-      /* Two decimals (Nov 30, 2026): the Nov 21 prices are cents
-         prices ($9.99, $49.99…), so 0 decimals would round $9.99
-         up to "$10" in the "Posting under your…" line. */
-      return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+      return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(n);
     } catch (e) { return '$' + n; }
   }
   function pkgDate(s) {
@@ -1232,7 +1501,7 @@
       pkgShowLine('Posting under your ' + match.package + ' — ' + pkgMoney(match.amount) + '/mo, active until ' + pkgDate(match.expires_at) + '.');
       /* Holder: hide the page's own postNotice (v1.13). It carries
          pre-package prototype copy — e.g. the Cars dealer rule
-         '$9.99/mo single / $49.99/mo lot / $99.99/mo' — which contradicts the bought
+         '$49 single / $149 lot / $249/mo' — which contradicts the bought
          package. The pkgDefaultLine above already says the true
          plan, so the stale box just goes away. Same for agent /
          services holders, whose notices quote prototype prices. */
@@ -1245,8 +1514,8 @@
          packages' for business posters — that text + redirect no
          longer apply once a package defaults). Also hide the stale
          'Listing option' dropdown (carPlanField): for Cars the page
-         shows pre-package dealer options ('$9.99/mo single',
-         '$99.99/mo unlimited') that contradict the bought package —
+         shows pre-package dealer options ('$49 single',
+         '$249/mo unlimited') that contradict the bought package —
          the package IS the listing option, so holders never see it. */
       try {
         var pitch = document.getElementById('bizPitchField');
@@ -1374,6 +1643,138 @@
     postAd().then(function () { posting = false; }, function () { posting = false; });
   }, true);
 
+
+  /* Save draft wiring (Nov 26, 2026): the form's Save draft button
+     runs saveDraft() - never the preview, never a post. Logged-out
+     clicks just get the notice (the form is a signed-in tool). */
+  var drafting = false;
+  document.addEventListener('click', function (e) {
+    var db = e.target && e.target.closest ? e.target.closest('#saveDraftBtn') : null;
+    if (!db) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var noticeEl = document.getElementById('postNotice');
+    if (!getClient() || !isLoggedIn()) {
+      if (noticeEl) { noticeEl.textContent = 'Please log in to save a draft.'; noticeEl.style.display = ''; }
+      return;
+    }
+    if (drafting) return;
+    drafting = true;
+    saveDraft().then(function () { drafting = false; }, function () { drafting = false; });
+  }, true);
+
+  /* Enter-key guard (Nov 26, 2026 - Martin's catch): pressing
+     Enter inside a single-line input of the post form (he hit it
+     in Service areas) implicitly submits the form, throwing the
+     poster into the preview and making the half-filled ad look
+     lost. Enter is now swallowed on inputs/selects inside the
+     form; textareas keep their newline and buttons keep their
+     click. */
+  try {
+    var _pf = document.getElementById('postForm');
+    if (_pf && !_pf.__cfEnterGuard) {
+      _pf.__cfEnterGuard = true;
+      _pf.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        var t = e.target;
+        if (!t || !t.tagName) return;
+        if (t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON') return;
+        if (t.tagName === 'INPUT' || t.tagName === 'SELECT') e.preventDefault();
+      });
+    }
+  } catch (e) {}
+
+  /* Cancel clears the form (Nov 26, 2026 - Martin's catch): the
+     post modal's Cancel button and x only closed the modal, so
+     reopening Post an ad brought back everything the seller had
+     typed - Cancel read as "close", not "throw it away". Now a
+     genuine close of the post modal (Cancel, x, or a backdrop
+     click) also resets the form and drops any staged photos, so
+     the next Post an ad starts blank. Editing an existing ad is
+     untouched: that lives in the dashboard editor, not this form.
+     Posting and Save draft keep their own resets. */
+  try {
+    var _pm = document.getElementById('postModal');
+    if (_pm && !_pm.__cfCancelClear) {
+      _pm.__cfCancelClear = true;
+      _pm.addEventListener('click', function (e) {
+        var t = e.target;
+        var viaClose = t && t.closest ? t.closest('[data-close]') : null;
+        if (!viaClose && t !== _pm) return;
+        var f = document.getElementById('postForm');
+        if (f) f.reset();
+        try {
+          if (typeof pendingPhotos !== 'undefined') pendingPhotos = [];
+          if (typeof renderPhotoStrip === 'function') renderPhotoStrip();
+        } catch (e2) {}
+        var pf = document.getElementById('pkgDefaultField');
+        if (pf) pf.hidden = true;
+        var pl = document.getElementById('pkgDefaultLine');
+        if (pl) pl.textContent = '';
+        var as = document.getElementById('addrSuggest');
+        if (as) as.hidden = true;
+      });
+    }
+  } catch (e) {}
+
+  /* Enter adds a comma in Service areas (Nov 26, 2026 - Martin's
+     ask): the field is a comma-separated list of up to 6 areas, so
+     pressing Enter after an area drops in the ", " separator and
+     keeps the cursor in the field, ready for the next area -
+     instead of making the seller type commas by hand. The post
+     form's Enter guard still swallows the submit; this handler
+     just adds the separator. */
+  try {
+    var _sa = document.getElementById('svcAreas');
+    if (_sa && !_sa.__cfAreaComma) {
+      _sa.__cfAreaComma = true;
+      _sa.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        var v = _sa.value;
+        if (v.length + 2 > 160) return;
+        var s = (typeof _sa.selectionStart === 'number') ? _sa.selectionStart : v.length;
+        var en = (typeof _sa.selectionEnd === 'number') ? _sa.selectionEnd : s;
+        var before = v.slice(0, s), after = v.slice(en);
+        if (!/,\s*$/.test(before)) before = before.replace(/\s+$/, '') + ', ';
+        _sa.value = before + after;
+        try { _sa.setSelectionRange(before.length, before.length); } catch (e2) {}
+      });
+    }
+  } catch (e) {}
+
+  /* Dashboard deep link (Nov 14, 2026 — Steve's catch): the dashboard
+     Post button lands on index.html?post=1, so open the post form
+     directly once the signed-in session is live instead of leaving
+     the seller on the marketplace home to hunt for the button. A
+     logged-out arrival gets the account modal, mirroring the
+     quick-post buttons. The param is stripped as soon as it fires
+     so a refresh never reopens the form. */
+  try {
+    if (/[?&]post=1(&|$)/.test(location.search)) {
+      var cfPostTries = 0;
+      var cfPostTimer = setInterval(function () {
+        cfPostTries++;
+        var cfReady = false;
+        try { cfReady = !!(getClient() && isLoggedIn()); } catch (e) {}
+        if (cfReady) {
+          clearInterval(cfPostTimer);
+          try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+          if (typeof openModal === 'function') openModal('postModal');
+        } else if (cfPostTries >= 30) {
+          clearInterval(cfPostTimer);
+          try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+          try {
+            if (typeof setAccountMode === 'function') setAccountMode('create');
+            var cfAn = document.getElementById('accountNotice');
+            if (cfAn) cfAn.textContent = 'Log in or create an account to post your ad.';
+          } catch (e) {}
+          if (typeof openModal === 'function') openModal('accountModal');
+        }
+      }, 300);
+    }
+  } catch (e) {}
+
   /* Detail gallery (v1.7): multi-photo ads render every real photo
      as a thumb. The page's own gallery-thumb handler swaps the main
      image — it reads data-gallery-image / data-gallery-photo off the
@@ -1393,13 +1794,13 @@
   function detailGalleryMarkup(x) {
     var photos = (x.photos && x.photos.length) ? x.photos : [];
     if (photos.length === 1) {
-      return '<div class="detail-gallery"><div class="detail-visual gallery-tone-1" id="galleryMain" aria-label="Image 1 of 1"><img src="' + escAttr(photos[0]) + '" alt="" loading="lazy"></div></div>';
+      return '<div class="detail-gallery"><div class="detail-visual gallery-tone-1" id="galleryMain" aria-label="Image 1 of 1"><img src="' + escAttr(photos[0]) + '" alt="" loading="eager"></div></div>';
     }
-    if (photos.length === 0) return galleryMarkup(x);
+    if (photos.length === 0) return (typeof cfNoPhotoGallery === 'function') ? cfNoPhotoGallery() : galleryMarkup(x);
     var thumbs = photos.map(function (p, i) {
-      return '<button class="gallery-thumb gallery-tone-' + ((i % 5) + 1) + (i === 0 ? ' active' : '') + (i >= 5 ? ' gal-hidden' : '') + '" data-gallery-image="' + (i + 1) + '" data-gallery-icon="' + escAttr(x.icon) + '" data-gallery-photo="' + escAttr(p) + '" aria-label="Show image ' + (i + 1) + ' of ' + photos.length + '"><img src="' + escAttr(p) + '" alt="" loading="lazy"></button>';
+      return '<button class="gallery-thumb gallery-tone-' + ((i % 5) + 1) + (i === 0 ? ' active' : '') + (i >= 5 ? ' gal-hidden' : '') + '" data-gallery-image="' + (i + 1) + '" data-gallery-icon="' + escAttr(x.icon) + '" data-gallery-photo="' + escAttr(p) + '" aria-label="Show image ' + (i + 1) + ' of ' + photos.length + '"><img src="' + escAttr(thumbUrlFor(p)) + '" alt="" loading="eager"></button>';
     }).join('');
-    return '<div class="detail-gallery"><div class="detail-visual-wrap"><div class="detail-visual gallery-tone-1" id="galleryMain" aria-label="Image 1 of ' + photos.length + '"><img src="' + escAttr(photos[0]) + '" alt="" loading="lazy"></div><button type="button" class="gal-arrow prev" data-gal-nav="-1" aria-label="Previous photo">&#8249;</button><button type="button" class="gal-arrow next" data-gal-nav="1" aria-label="Next photo">&#8250;</button><span class="gal-count" id="galleryCount">1 / ' + photos.length + '</span></div><div class="gallery-thumbs" aria-label="Listing image gallery">' + thumbs + '</div></div>';
+    return '<div class="detail-gallery"><div class="detail-visual-wrap"><div class="detail-visual gallery-tone-1" id="galleryMain" aria-label="Image 1 of ' + photos.length + '"><img src="' + escAttr(photos[0]) + '" alt="" loading="eager"></div><button type="button" class="gal-arrow prev" data-gal-nav="-1" aria-label="Previous photo">&#8249;</button><button type="button" class="gal-arrow next" data-gal-nav="1" aria-label="Next photo">&#8250;</button><span class="gal-count" id="galleryCount">1 / ' + photos.length + '</span></div><div class="gallery-thumbs" aria-label="Listing image gallery">' + thumbs + '</div></div>';
   }
 
   /* Dealer-page detail opener (v1.11): the same real-row detail
@@ -1429,7 +1830,7 @@
       if (!rows.length) return;
       var cards = rows.map(function (r) {
         return '<button type="button" data-view="' + String(r.id) + '" style="text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:0;cursor:pointer;overflow:hidden">' +
-          (r.photo_url ? '<img src="' + escAttr(r.photo_url) + '" alt="" style="width:100%;height:110px;object-fit:cover;display:block">' : '<div style="height:110px;background:#E9EDF4;display:grid;place-items:center;font-size:28px">🛒</div>') +
+          (r.photo_url ? '<img src="' + escAttr(thumbUrlFor(r.photo_url)) + '" alt="" style="width:100%;height:110px;object-fit:cover;display:block">' : '<div style="height:110px;background:#E9EDF4;display:grid;place-items:center;font-size:28px">🛒</div>') +
           '<div style="padding:10px"><div style="font-weight:700;font-size:14px;line-height:1.3">' + safe(r.title) + '</div>' +
           '<div style="color:var(--orange);font-weight:800;margin-top:4px">' + displayPrice({ price: r.price }) + '</div>' +
           '<div style="color:var(--muted);font-size:12px;margin-top:2px">' + safe(r.location || '') + '</div></div></button>';
@@ -1442,7 +1843,7 @@
     try {
       activeListingId = x.id;
       window.__cfActiveListing = x;
-      document.getElementById('detailTitle').textContent = 'Listing details';
+      document.getElementById('detailTitle').textContent = x.__pendingPreview ? 'Pending ad \u2014 how users will see it' : 'Listing details';
       document.getElementById('detailBody').innerHTML =
         '<div class="detail">' + galleryWithBrand(x) + '<div class="detail-info">' +
                 (x.boostedEffective ? '<div class="prototype-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:1em;height:1em;vertical-align:-0.15em"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg> BOOSTED</div>' : '') +
@@ -1461,6 +1862,7 @@
         '</div></div>';
       if (typeof closeModals === 'function') closeModals();
       if (typeof openModal === 'function') openModal('detailModal');
+      try { (x.photos || []).forEach(function (p) { var im = new Image(); im.src = p; }); } catch (e) {}
       try { loadMoreFromSeller(x); } catch (e) {}
       try { fillDealerCall(x); } catch (e) {}
       try { fillSvcExtras(x); } catch (e) {}
@@ -1482,7 +1884,37 @@
       if (window.__cfDeepLinkDone === raw) return;
       var x = null;
       try { x = listings.find(function (y) { return String(y.id) === raw; }); } catch (e) { x = null; }
-      if (!x) return;
+      if (!x) {
+        /* Not in the loaded array: a pending (or otherwise unloaded)
+           ad opened from the admin queue's View ad link. Fetch the
+           row directly — RLS lets the owner/admin read it; anon gets
+           nothing and this fails soft. Once per id. (Nov 15, 2026) */
+        if (window.__cfDeepLinkFetch === raw) return;
+        window.__cfDeepLinkFetch = raw;
+        var dlClient = null;
+        try { dlClient = getClient(); } catch (e) { dlClient = null; }
+        if (!dlClient) return;
+        (async function () {
+          try {
+            var r = await dlClient.from('listings').select('*').eq('id', raw).maybeSingle();
+            if (!r || r.error || !r.data) return;
+            var photosById = {};
+            try {
+              var pr = await dlClient.from('listing_photos').select('listing_id,photo_url,position').eq('listing_id', raw).order('position', { ascending: true });
+              (pr.data || []).forEach(function (p) {
+                if (!photosById[p.listing_id]) photosById[p.listing_id] = [];
+                if (p.photo_url) photosById[p.listing_id].push(p.photo_url);
+              });
+            } catch (e2) {}
+            var nx = mapRow(r.data, photosById, null, null);
+            if (r.data.status && r.data.status !== 'active') nx.__pendingPreview = true;
+            listings.push(nx);
+            window.__cfDeepLinkDone = raw;
+            try { openRealDetail(nx); } catch (e3) {}
+          } catch (e4) {}
+        })();
+        return;
+      }
       window.__cfDeepLinkDone = raw;
       if (x.live) { try { openRealDetail(x); } catch (e) {} }
       else if (typeof openListingDetail === 'function') { try { openListingDetail(x); } catch (e) {} }
@@ -1534,6 +1966,7 @@
         '</div></div>';
       if (typeof closeModals === 'function') closeModals();
       if (typeof openModal === 'function') openModal('detailModal');
+      try { (x.photos || []).forEach(function (p) { var im = new Image(); im.src = p; }); } catch (e) {}
       try { loadMoreFromSeller(x); } catch (e) {}
       try { fillDealerCall(x); } catch (e) {}
       try { fillSvcExtras(x); } catch (e) {}
@@ -1653,18 +2086,6 @@
       return false;
     }
   }
-  /* Boost card checkout (Nov 30, 2026 — Phase 1 wiring): the $2.99
-     Ad Boost Payment Link. The card button in openRealBoostModal
-     only renders while this is a real link, mirroring the
-     dashboard's stripeLinkReady() gate. */
-  var CF_BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
-  function cfBoostCardReady() { return CF_BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1; }
-  /* $1 Boost Day link (Dec 1, 2026 — one-time $1.00, verified live).
-     OFF except the two sale windows (Cyber Friday late Nov + Prime
-     Day week mid-July). No button opens this link while the flag is
-     false — flip CF_BOOST_DAY_ACTIVE to true on sale day only. */
-  var CF_BOOST_DAY_PAYMENT_LINK = 'https://buy.stripe.com/6oU8wI4re3Vw0QH1MW7wA0p';
-  var CF_BOOST_DAY_ACTIVE = false;
   function openRealBoostModal(x) {
     try {
       document.getElementById('detailTitle').textContent = 'Boost your ad';
@@ -1672,14 +2093,11 @@
         '<div style="max-width:440px;margin:0 auto">' +
         '<p>Boost <b>' + safe(x.title) + '</b> for <b>$2.99</b> — it jumps to the top of search and category pages for <b>7 days</b>, wearing a BOOSTED badge buyers cannot miss.</p>' +
         '<div class="notice" id="cfRealBoostErr" style="display:none"></div>' +
-        (cfBoostCardReady() ? '<button class="primary" id="cfRealBoostCard" style="width:100%">Pay by card · $2.99</button>' : '') +
-        '<button class="primary" id="cfRealBoostPay" style="width:100%;margin-top:10px">Reserve with Interac e-Transfer · $2.99</button>' +
-        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Pay by card on Stripe, or reserve with Interac e-Transfer — Martin activates your boost, usually the same day</p>' +
+        '<button class="primary" id="cfRealBoostPay" style="width:100%">Reserve with Interac e-Transfer · $2.99</button>' +
+        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Interac e-Transfer only in this build · card checkout comes at launch</p>' +
         '</div>';
       if (typeof closeModals === 'function') closeModals();
       if (typeof openModal === 'function') openModal('detailModal');
-      var cardBtn = document.getElementById('cfRealBoostCard');
-      if (cardBtn) cardBtn.addEventListener('click', function () { payRealBoostByCard(x, cardBtn); });
       var payBtn = document.getElementById('cfRealBoostPay');
       if (payBtn) payBtn.addEventListener('click', function () { reserveRealBoost(x, payBtn); });
     } catch (err) {}
@@ -1741,8 +2159,8 @@
       /* Mirror of the dashboard real reserve: the database
          generates the BST code (step-5 SQL default); the row is
          read back, and a code-less row is rolled back — Martin
-         could never match its payment. Card checkout lives in
-         payRealBoostByCard below, same reserve-first shape. */
+         could never match its payment. No Stripe path exists here
+         by design (Interac only in this build). */
       var ins = await client.from('boosts').insert([{
         listing_id: x.id, buyer_id: user.id,
         amount: 2.99, payment_method: 'etransfer', status: 'Pending'
@@ -1758,80 +2176,9 @@
         '<div style="max-width:440px;margin:0 auto;text-align:center">' +
         '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
         '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
-        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
+        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
         'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
         '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
-        '<button class="primary" id="cfRealBoostDone">Done</button>' +
-        '</div>';
-      try { playMarketplaceBoostSound(); } catch (e3) {}
-      var doneBtn = document.getElementById('cfRealBoostDone');
-      if (doneBtn && typeof closeModals === 'function') doneBtn.addEventListener('click', function () { closeModals(); });
-    } catch (err) {
-      btn.disabled = false;
-      btn.textContent = orig;
-      showErr('Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.'));
-    }
-  }
-  /* Boost card payment (Nov 30, 2026 — Phase 1 wiring): reserve-first,
-     mirroring reserveRealBoost above and the dashboard's #boostCardPay
-     handler — insert the Pending boosts row (payment_method 'stripe'),
-     read back the DB-generated BST code, then open the $2.99 Payment
-     Link in a new tab with the boosts ROW ID as
-     ?client_reference_id= (the spec's match key — the BST code is the
-     human ref for the admin queue, the row id is what Stripe
-     carries). A code-less row is rolled back, never left behind.
-     The modal then shows the honest "Payment sent" state. */
-  async function payRealBoostByCard(x, btn) {
-    var orig = btn.textContent;
-    var errEl = document.getElementById('cfRealBoostErr');
-    function showErr(msg) {
-      if (errEl) { errEl.textContent = msg; errEl.style.display = ''; }
-    }
-    try {
-      /* Same click-time gate as the Interac path: own active ads only. */
-      if (!canRealBoost(x)) {
-        showErr('This boost option is only available for your own active ads. Please reload the page and try again.');
-        return;
-      }
-      var client = getClient();
-      if (!client) {
-        showErr('Could not reserve the boost: not connected. Please reload the page and try again.');
-        return;
-      }
-      var userRes = await client.auth.getUser();
-      var user = userRes && userRes.data && userRes.data.user;
-      if (!user) {
-        showErr('Please log in again to boost.');
-        return;
-      }
-      var pauseCheck = await isPausedForNonAdmin(client, user);
-      if (pauseCheck) { showErr(pauseCheck.note); return; }
-      btn.disabled = true;
-      btn.textContent = 'Opening secure checkout…';
-      var ins = await client.from('boosts').insert([{
-        listing_id: x.id, buyer_id: user.id,
-        amount: 2.99, payment_method: 'stripe', status: 'Pending'
-      }]).select('id').single();
-      if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
-      var boostId = ins.data.id;
-      var codeRes = await client.from('boosts').select('payment_ref').eq('id', boostId).maybeSingle();
-      var bst = codeRes && codeRes.data && codeRes.data.payment_ref;
-      if (codeRes.error || !bst) {
-        try { await client.from('boosts').delete().eq('id', boostId); } catch (e2) {}
-        throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
-      }
-      var payUrl = CF_BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(boostId);
-      var win = null;
-      try { win = window.open(payUrl, '_blank'); } catch (e4) {}
-      if (!win) window.location.href = payUrl;
-      document.getElementById('detailBody').innerHTML =
-        '<div style="max-width:440px;margin:0 auto;text-align:center">' +
-        '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
-        '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
-        '<p>You paid by card on Stripe — if the payment went through, your boost is in the queue as <b>' + safe(bst) + '</b>.<br>' +
-        'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
-        '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
-        '<p style="color:#7a8499;font-size:13px">If you closed the checkout without paying, nothing was charged — your boost stays Pending until paid.</p>' +
         '<button class="primary" id="cfRealBoostDone">Done</button>' +
         '</div>';
       try { playMarketplaceBoostSound(); } catch (e3) {}
@@ -1880,6 +2227,7 @@
       });
     }
   } catch (e) {}
+
 
   /* ================================================================
      CARS FIELDS v1 (Nov 11, 2026) — spec:
@@ -2025,7 +2373,7 @@
      hides the extras everywhere and a renewal restores them — the
      data in specs is never deleted. */
   function svcIsProOrder(o) {
-    return !!o && pkgFamilyOf(o.package) === 'services' && String(o.package).indexOf('Pro Unlimited') !== -1;
+    return !!o && pkgFamilyOf(o.package) === 'services';
   }
   function _chk(id) { var n = document.getElementById(id); return !!(n && n.checked); }
   function svcRefresh() {

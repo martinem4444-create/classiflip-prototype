@@ -1,6 +1,7 @@
-/* ClassiFlip real listings v1.21 — Supabase (marketplace-dev). Preview restored + multi-photo upload + post lands on View All + real rows marked LIVE LISTING + demo filler merged below real ads + step 5 Boost pinning + FCFS boost ordering (v1.9) + marketplace real boost button (v1.9) + package-default (v1.10) + dealer pages (v1.11) + dealer-choice gate (v1.12) + holder postNotice hide (v1.13) + v1.14 small-fix batch: fail message survives the modal reopen (was overwritten by the form updater) + business stats (v1.15): per-ad impressions/clicks recorded for the dashboard. + v1.17: mapRow passes created_at through for the marketplace fair-rotation ordering (Nov 8, 2026).
+/* ClassiFlip real listings v1.22 — Supabase (marketplace-dev). Preview restored + multi-photo upload + post lands on View All + real rows marked LIVE LISTING + demo filler merged below real ads + step 5 Boost pinning + FCFS boost ordering (v1.9) + marketplace real boost button (v1.9) + package-default (v1.10) + dealer pages (v1.11) + dealer-choice gate (v1.12) + holder postNotice hide (v1.13) + v1.14 small-fix batch: fail message survives the modal reopen (was overwritten by the form updater) + business stats (v1.15): per-ad impressions/clicks recorded for the dashboard. + v1.17: mapRow passes created_at through for the marketplace fair-rotation ordering (Nov 8, 2026).
  * Step 4: new posts insert as status='pending' (approval gate — hidden from the public fetch until an admin approves) + admin email notification via the notify-admin-pending-ad Edge Function (no key in site code).
  * v1.21 (Nov 25, 2026): package-holder auto-approve — a seller holding an Active, unexpired package for the ad's category (dashboard label map, see pkgCategoryOf) with quota left inserts as status='active' instead and gets no admin email; the success UI says the ad is live. The step-4 guard trigger permits that one transition for matching package holders once cf-pkg-autoapprove-migration.sql has run (ships with this version).
+ * v1.22 (Dec 8, 2026): marketplace boost modal matches the dashboard — Pay by card button (Stripe $2.99 Payment Link, reserve-first) + Interac label shortened and both buttons grow to fit two lines + buyer-facing Interac address hello@classiflip.com (was mm905media@gmail.com) + stale admin-email comment corrected.
  *
  * WHAT IT DOES:
  * - On page load, fetches listings with status 'active' (newest first)
@@ -167,7 +168,7 @@
   /* Step 4 admin email (fire-and-forget): after a successful pending
      insert, ping the notify-admin-pending-ad Edge Function, which
      verifies the caller's Supabase JWT server-side and emails ONLY the
-     fixed admin address (mm905media@gmail.com) via Resend. No key lives
+     fixed admin address (hello@classiflip.com) via Resend. No key lives
      in this file, and the browser never calls api.resend.com directly
      (Resend blocks browser calls; the repo is public). Email failure
      is silent by design — the ad is pending regardless. */
@@ -1009,7 +1010,7 @@
             '<div style="max-width:440px;margin:0 auto;text-align:center">' +
             '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
             '<h3 style="margin:10px 0 6px">Boost reserved — send $2.99 to activate it</h3>' +
-            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
+            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
             (autoApproved ? 'Your ad is live now — Martin activates your boost, and it then runs 7 days, pinned first in its category.</p>' : 'Your ad is still pending approval — Martin activates your boost once the ad is approved, and it then runs 7 days, pinned first in its category.</p>') +
             '<p>Boost ref: <b>' + safe(boostCode) + '</b> · Ad: ' + safe(title) + '</p>' +
             '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfPostBoostDone">Done</button><button class="ghost" id="cfPostBoostAnother">Post another ad</button></div>' +
@@ -2086,6 +2087,12 @@
       return false;
     }
   }
+  /* Boost card checkout (Dec 8, 2026 — v1.22, ported from v1.19):
+     the $2.99 Ad Boost Payment Link. The card button in
+     openRealBoostModal only renders while this is a real link,
+     mirroring the dashboard's stripeLinkReady() gate. */
+  var CF_BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
+  function cfBoostCardReady() { return CF_BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1; }
   function openRealBoostModal(x) {
     try {
       document.getElementById('detailTitle').textContent = 'Boost your ad';
@@ -2093,11 +2100,14 @@
         '<div style="max-width:440px;margin:0 auto">' +
         '<p>Boost <b>' + safe(x.title) + '</b> for <b>$2.99</b> — it jumps to the top of search and category pages for <b>7 days</b>, wearing a BOOSTED badge buyers cannot miss.</p>' +
         '<div class="notice" id="cfRealBoostErr" style="display:none"></div>' +
-        '<button class="primary" id="cfRealBoostPay" style="width:100%">Reserve with Interac e-Transfer · $2.99</button>' +
-        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Interac e-Transfer only in this build · card checkout comes at launch</p>' +
+        (cfBoostCardReady() ? '<button class="primary" id="cfRealBoostCard" style="width:100%;line-height:1.35;height:auto;padding:12px 14px">Pay by card · $2.99</button>' : '') +
+        '<button class="primary" id="cfRealBoostPay" style="width:100%;margin-top:10px;line-height:1.35;height:auto;padding:12px 14px">Reserve with Interac · $2.99</button>' +
+        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Pay by card on Stripe, or reserve with Interac e-Transfer — card payments activate automatically</p>' +
         '</div>';
       if (typeof closeModals === 'function') closeModals();
       if (typeof openModal === 'function') openModal('detailModal');
+      var cardBtn = document.getElementById('cfRealBoostCard');
+      if (cardBtn) cardBtn.addEventListener('click', function () { payRealBoostByCard(x, cardBtn); });
       var payBtn = document.getElementById('cfRealBoostPay');
       if (payBtn) payBtn.addEventListener('click', function () { reserveRealBoost(x, payBtn); });
     } catch (err) {}
@@ -2176,9 +2186,71 @@
         '<div style="max-width:440px;margin:0 auto;text-align:center">' +
         '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
         '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
-        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>mm905media@gmail.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
+        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
         'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
         '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
+        '<button class="primary" id="cfRealBoostDone">Done</button>' +
+        '</div>';
+      try { playMarketplaceBoostSound(); } catch (e3) {}
+      var doneBtn = document.getElementById('cfRealBoostDone');
+      if (doneBtn && typeof closeModals === 'function') doneBtn.addEventListener('click', function () { closeModals(); });
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = orig;
+      showErr('Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.'));
+    }
+  }
+  async function payRealBoostByCard(x, btn) {
+    var orig = btn.textContent;
+    var errEl = document.getElementById('cfRealBoostErr');
+    function showErr(msg) {
+      if (errEl) { errEl.textContent = msg; errEl.style.display = ''; }
+    }
+    try {
+      /* Same click-time gate as the Interac path: own active ads only. */
+      if (!canRealBoost(x)) {
+        showErr('This boost option is only available for your own active ads. Please reload the page and try again.');
+        return;
+      }
+      var client = getClient();
+      if (!client) {
+        showErr('Could not reserve the boost: not connected. Please reload the page and try again.');
+        return;
+      }
+      var userRes = await client.auth.getUser();
+      var user = userRes && userRes.data && userRes.data.user;
+      if (!user) {
+        showErr('Please log in again to boost.');
+        return;
+      }
+      var pauseCheck = await isPausedForNonAdmin(client, user);
+      if (pauseCheck) { showErr(pauseCheck.note); return; }
+      btn.disabled = true;
+      btn.textContent = 'Opening secure checkout…';
+      var ins = await client.from('boosts').insert([{
+        listing_id: x.id, buyer_id: user.id,
+        amount: 2.99, payment_method: 'stripe', status: 'Pending'
+      }]).select('id').single();
+      if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
+      var boostId = ins.data.id;
+      var codeRes = await client.from('boosts').select('payment_ref').eq('id', boostId).maybeSingle();
+      var bst = codeRes && codeRes.data && codeRes.data.payment_ref;
+      if (codeRes.error || !bst) {
+        try { await client.from('boosts').delete().eq('id', boostId); } catch (e2) {}
+        throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
+      }
+      var payUrl = CF_BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(boostId);
+      var win = null;
+      try { win = window.open(payUrl, '_blank'); } catch (e4) {}
+      if (!win) window.location.href = payUrl;
+      document.getElementById('detailBody').innerHTML =
+        '<div style="max-width:440px;margin:0 auto;text-align:center">' +
+        '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
+        '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
+        '<p>You paid by card on Stripe — if the payment went through, your boost is in the queue as <b>' + safe(bst) + '</b>.<br>' +
+        'Your boost activates automatically once payment clears — it then runs 7 days, pinned first in its category.</p>' +
+        '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
+        '<p style="color:#7a8499;font-size:13px">If you closed the checkout without paying, nothing was charged — your boost stays Pending until paid.</p>' +
         '<button class="primary" id="cfRealBoostDone">Done</button>' +
         '</div>';
       try { playMarketplaceBoostSound(); } catch (e3) {}

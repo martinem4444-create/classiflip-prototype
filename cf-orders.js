@@ -1,21 +1,22 @@
-/* ClassiFlip Interac orders v1.1 (step 4) — Supabase (marketplace-dev).
+/* ClassiFlip card orders v1.2 (step 4) — Supabase (marketplace-dev).
  *
- * WHAT IT DOES:
- * - Wires the "Reserve with Interac e-Transfer" links on advertise-pay.html:
- *   clicking one preselects that package in the Interac order form and
- *   scrolls to it.
- * - Submitting the form creates one row in public.orders (status defaults
- *   to 'Pending'; order_number defaults to the sequential CF-1001+ value
- *   from the database) and shows the buyer their order number plus the
- *   Interac instructions (e-Transfer to hello@classiflip.com with the
- *   order number in the message). Martin activates the order from the
- *   dashboard admin queue; activation sets 30-day expiry.
- * - Boost Interac reserve (Oct 26, option 1): the boost card's
- *   "Reserve with Interac e-Transfer →" link opens an inline panel
- *   with a picker of the buyer's own ACTIVE ads (signed-in only) and
- *   inserts a Pending row in public.boosts (BST code from the
- *   database), mirroring the dashboard real boost flow. NOT a
- *   package: it never touches public.orders or the PACKAGES map.
+ * WHAT IT DOES (card-only since v1.2, Dec 9, 2026 — Interac removed:
+ * no auto-renewal, Martin would have to chase monthly e-transfers
+ * for 12 months; Stripe bills and renews automatically):
+ * - The order form on advertise-pay.html is the package picker:
+ *   the founding Pay button reads the tier + lock-in from it.
+ *   The form itself takes no payment — every package card has a
+ *   "Pay securely" button (Stripe Payment Link, reserve-first:
+ *   a Pending orders row is inserted first, then the link opens
+ *   with ?client_reference_id=CF-XXXX, and the stripe-webhook
+ *   Edge Function auto-activates the order on payment).
+ * - Boost card reserve: the boost card's "Pay securely" link opens
+ *   an inline panel with a picker of the buyer's own ACTIVE ads
+ *   (signed-in only) and inserts a Pending row in public.boosts
+ *   (BST code from the database), then opens the $2.99 Stripe
+ *   Payment Link with the boosts row id — mirroring the dashboard
+ *   real boost flow. NOT a package: it never touches public.orders
+ *   or the PACKAGES map.
  *
  * SECURITY NOTES:
  * - No keys in this file. It reuses window.CFAuth.client (the live
@@ -32,8 +33,8 @@
 
   /* key -> [display label, amount CAD]. Matches the prices printed on
      advertise-pay.html. Boost ($2.99) is deliberately NOT here: it is
-     not an Interac package and must never create an orders row. The
-     boost Interac reserve lives in its own section below and writes
+     not a package and must never create an orders row. The boost
+     card reserve lives in its own section below and writes
      to public.boosts, not public.orders. */
   var PACKAGES = {
     'founding-dealer-single': ['Dealer Founding Single Ad', 5.00],
@@ -60,153 +61,6 @@
     'jobs-unlimited': ['Jobs Employer Unlimited', 49.99]
   };
 
-  /* Package-card button -> order-form option (the founding card has one
-     button for three tiers, so it preselects the entry tier; the buyer
-     can switch tiers in the dropdown). */
-  var CARD_TO_OPTION = {
-    'founding-advertiser': 'founding-dealer-single',
-    'dealer-single': 'dealer-single',
-    'dealer-lot-pack': 'dealer-lot-pack',
-    'dealer-unlimited': 'dealer-unlimited',
-    'agent-single': 'agent-single',
-    'agent-5-pack': 'agent-5-pack',
-    'agent-unlimited': 'agent-unlimited',
-    'rentals-single': 'rentals-single',
-    'rentals-unlimited': 'rentals-unlimited',
-    'services-single': 'services-single',
-    'jobs-single': 'jobs-single',
-    'jobs-unlimited': 'jobs-unlimited'
-  };
-
-  /* Founding lock-in (Nov 3, 2026 — Martin's call): founding reserves
-     carry explicit Founding Member terms — billed monthly, price
-     locked for 12 months, first month free — CHOSEN by the buyer via
-     the lock-in checkbox in the order form (the consent anchor for
-     the early-exit settle-up: cancel early, repay the discounts
-     received). The choice is recorded on orders.term (migration:
-     supabase/cf-orders-term-migration.sql). The package LABEL is
-     deliberately untouched — dashboard package matching keys off it. */
-  var FOUNDING_TERM = 'founding-lock-12-monthly';
-  var FOUNDING_TERM_TEXT = 'Founding Member — 12-month price lock · billed monthly · first month free';
-
-  function getClient() {
-    try {
-      if (window.CFAuth && window.CFAuth.client) return window.CFAuth.client;
-    } catch (e) {}
-    return null;
-  }
-
-  /* Auth gate helpers (Dec 2, 2026 — Martin's QA catch). isSignedIn
-     mirrors cf-listings.js isLoggedIn(): the shared `loggedIn` flag
-     cf-auth.js sets on sign-in (and clears on sign-out). */
-  function isSignedIn() {
-    try { return typeof loggedIn !== 'undefined' && !!loggedIn; }
-    catch (e) { return false; }
-  }
-
-  /* Stash the pending Pay click so the sign-in round-trip can bring
-     the buyer straight back to this package. sessionStorage (not
-     localStorage) so an abandoned trip never pops the modal days
-     later; index.html only honours stashes younger than 30 min. */
-  function stashPendingPay(pkgKey) {
-    try {
-      var lockin = document.getElementById('orderLockin');
-      sessionStorage.setItem('cfPendingPay', JSON.stringify({
-        pkg: pkgKey,
-        label: (PACKAGES[pkgKey] && PACKAGES[pkgKey][0]) || pkgKey,
-        lockin: !!(lockin && lockin.checked),
-        at: Date.now()
-      }));
-    } catch (e) {}
-  }
-
-  function el(id) { return document.getElementById(id); }
-
-  function money(n) {
-    try {
-      /* Always two decimals (e.g. $9.99, $5.00) so the amount shown
-         here matches the founding/standard rates printed on the page. */
-      return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-    } catch (e) { return '$' + n; }
-  }
-
-  function notice(t) {
-    var n = el('orderNotice');
-    if (n) n.textContent = t;
-  }
-
-  function updateAmount() {
-    var sel = el('orderPackage'), amt = el('orderAmount');
-    if (sel && amt && PACKAGES[sel.value]) amt.textContent = money(PACKAGES[sel.value][1]);
-    var lt = el('orderLockinTerms');
-    if (sel && lt && PACKAGES[sel.value]) lt.textContent = money(PACKAGES[sel.value][1]) + '/mo · Billed monthly · Price locked for 12 months · First month free';
-  }
-
-  /* Founding cap (Oct 31, 2026): founding spots are capped at 10 per
-     category, so a founding reserve must name its category — it is
-     stored on orders.category and the database trigger refuses an
-     11th founding order in a category. The category row in the form
-     only shows while a founding tier is selected. */
-  function isFounding(key) { return typeof key === 'string' && key.indexOf('founding-') === 0; }
-
-  /* Founding prices are per-category (50% off that category's standard
-     price — Martin's ruling, Nov 5, 2026), so each founding package key
-     carries its category: selecting one sets (and locks) the category
-     picker to match, and the cap counts the right category. */
-  var FOUNDING_CAT = {
-    'founding-dealer-single': 'dealers', 'founding-dealer-lot-pack': 'dealers', 'founding-dealer-unlimited': 'dealers',
-    'founding-agent-single': 'agents', 'founding-agent-5-pack': 'agents', 'founding-agent-unlimited': 'agents',
-    'founding-rentals-single': 'rentals', 'founding-rentals-unlimited': 'rentals',
-    'founding-services-single': 'services',
-    'founding-jobs-single': 'jobs', 'founding-jobs-unlimited': 'jobs'
-  };
-
-  function updateCategoryRow() {
-    var row = el('orderCategoryRow'), sel = el('orderPackage');
-    if (row && sel) row.style.display = isFounding(sel.value) ? 'block' : 'none';
-    var catSel = el('orderCategory');
-    if (catSel && sel) {
-      var cat = FOUNDING_CAT[sel.value];
-      if (cat) { catSel.value = cat; catSel.disabled = true; }
-      else { catSel.disabled = false; }
-    }
-  }
-
-  /* The Founding Member lock-in panel shows only while a founding
-     tier is selected — standard packages have no lock-in to choose. */
-  function updateLockinRow() {
-    var row = el('orderLockinRow'), sel = el('orderPackage');
-    if (row && sel) row.style.display = isFounding(sel.value) ? 'block' : 'none';
-  }
-
-  /* Founding lock-in checkboxes (Dec 1, 2026): the lock-in lives in
-     three places now — the hero card, the founding section, and the
-     order form — and they all mirror each other, so ticking any one
-     satisfies the guard for every founding Pay button. Setting
-     .checked in code fires no change event, so this cannot loop. */
-  (function syncLockins() {
-    var ids = ['orderLockin', 'orderLockinHero', 'orderLockinTop'];
-    var boxes = ids.map(function (id) { return document.getElementById(id); }).filter(Boolean);
-    boxes.forEach(function (box) {
-      box.addEventListener('change', function () {
-        boxes.forEach(function (b) { b.checked = box.checked; });
-      });
-    });
-  })();
-
-  document.addEventListener('click', function (e) {
-    var r = e.target.closest ? e.target.closest('[data-order-package]') : null;
-    if (!r) return;
-    e.preventDefault();
-    var key = CARD_TO_OPTION[r.dataset.orderPackage] || r.dataset.orderPackage;
-    var sel = el('orderPackage');
-    if (sel && PACKAGES[key]) { sel.value = key; updateAmount(); updateCategoryRow(); updateLockinRow(); }
-    var form = el('orderForm');
-    if (form) form.scrollIntoView({ behavior: 'smooth' });
-    var biz = el('orderBusiness');
-    if (biz) { try { biz.focus({ preventScroll: true }); } catch (err) { biz.focus(); } }
-  });
-
   var sel0 = el('orderPackage');
   if (sel0) sel0.addEventListener('change', function () { updateAmount(); updateCategoryRow(); updateLockinRow(); });
   updateAmount();
@@ -231,7 +85,7 @@
         var lp = el('orderPhone'); if (lp && lead.phone) lp.value = String(lead.phone).slice(0, 40);
         var lsel = el('orderPackage');
         if (lsel && lead.pkg && PACKAGES[lead.pkg]) { lsel.value = lead.pkg; updateAmount(); updateCategoryRow(); updateLockinRow(); }
-        notice('Your founding claim came with you — check the details and press Reserve to lock your spot.');
+        notice('Your founding claim came with you — check the details, tick the Founding Member lock-in, then hit Pay securely on the founding card to lock your spot.');
         var lf = el('orderForm'); if (lf) lf.scrollIntoView({ behavior: 'smooth' });
       }
     }
@@ -260,156 +114,14 @@
     }
   } catch (e) {}
 
-  var submit = el('orderSubmit');
-  if (submit) submit.addEventListener('click', async function () {
-    var business = el('orderBusiness').value.trim();
-    var name = el('orderName').value.trim();
-    var email = el('orderEmail').value.trim();
-    var phone = el('orderPhone').value.trim();
-    var pkgKey = el('orderPackage').value;
-    if (!business || !name || !email || !PACKAGES[pkgKey]) {
-      notice('Please fill in business name, your name, email, and a package.');
-      return;
-    }
-    var category = null;
-    if (isFounding(pkgKey)) {
-      var catEl = el('orderCategory');
-      category = catEl ? catEl.value : '';
-      if (!category) {
-        notice('Pick your business category — founding spots are held per category (10 each).');
-        return;
-      }
-      if (window.CFFounding && window.CFFounding.isSoldOut(category)) {
-        notice('Founding spots for that category just sold out — pick another category, or choose a standard package.');
-        return;
-      }
-      var lockin = el('orderLockin');
-      if (!lockin || !lockin.checked) {
-        notice('Tick the Founding Member lock-in — that checkbox is what locks your price for 12 months.');
-        return;
-      }
-    }
-    var client = getClient();
-    if (!client) {
-      notice('Checkout needs the live site connection — please open the live site to reserve.');
-      return;
-    }
-    /* Site pause switch: non-admin package reserves are blocked
-       while paused (admins can still reserve/test). Missing table
-       = not paused, as before. */
-    try {
-      var ps = await client.from('site_settings').select('paused').eq('id', 1).maybeSingle();
-      if (ps && !ps.error && ps.data && ps.data.paused) {
-        var isAdm = false;
-        try { var uu = await client.auth.getUser(); var uid2 = uu && uu.data && uu.data.user && uu.data.user.id; if (uid2) { var pr2 = await client.from('profiles').select('is_admin').eq('id', uid2).maybeSingle(); isAdm = !!(pr2 && !pr2.error && pr2.data && pr2.data.is_admin); } } catch (e2) {}
-        if (!isAdm) { notice('Site is under maintenance — posting ads is disabled at the moment. Feel free to browse.'); return; }
-      }
-    } catch (e3) {}
-    submit.disabled = true;
-    var orig = submit.textContent;
-    submit.textContent = 'Reserving…';
-    try {
-      var buyerId = null;
-      try {
-        var u = await client.auth.getUser();
-        if (u && u.data && u.data.user) buyerId = u.data.user.id;
-      } catch (e) {}
-      var row = {
-        business_name: business,
-        package: PACKAGES[pkgKey][0],
-        amount: PACKAGES[pkgKey][1],
-        buyer_name: name,
-        buyer_email: email,
-        buyer_phone: phone || null,
-        buyer_id: buyerId,
-        payment_method: 'etransfer',
-        category: category,
-        term: isFounding(pkgKey) ? FOUNDING_TERM : null
-      };
-      var res = await client.from('orders').insert([row]).select('order_number').single();
-      if (res.error && row.term && /term/i.test(res.error.message || '')) {
-        /* The orders.term migration has not been run yet — reserve
-           anyway; the lock-in just isn't recorded until the SQL lands. */
-        delete row.term;
-        res = await client.from('orders').insert([row]).select('order_number').single();
-      }
-      if (res.error) throw res.error;
-      var num = (res.data && res.data.order_number) ? res.data.order_number : 'CF-????';
-      el('orderNumberBig').textContent = num;
-      el('orderNumberBig2').textContent = num;
-      el('orderAmountBig').textContent = money(PACKAGES[pkgKey][1]) + ' CAD';
-      el('orderSummary').textContent = PACKAGES[pkgKey][0] + ' · ' + business + ' · reserved as ' + num + ' (status: Pending).' + (isFounding(pkgKey) ? ' ' + FOUNDING_TERM_TEXT + '.' : '');
-      el('orderDone').style.display = 'block';
-      notice('');
-      el('orderDone').scrollIntoView({ behavior: 'smooth' });
-      /* Package-reserve admin email (Oct 26, 2026): fire-and-forget,
-         mirroring the pending-ad email — the Edge Function verifies the
-         caller's JWT server-side and emails ONLY hello@classiflip.com
-         via Resend. Silent on failure by design — the reserve stands
-         regardless. Logged-out reserves send no email (no token). */
-      notifyAdminNewOrder({ order_number: num, package: PACKAGES[pkgKey][0], amount: PACKAGES[pkgKey][1], business_name: business, buyer_name: name, buyer_email: email, buyer_phone: phone, term: isFounding(pkgKey) ? FOUNDING_TERM_TEXT : '' });
-      notifyBuyerReserveConfirmation({ order_number: num });
-    } catch (err) {
-      notice('Could not reserve: ' + (err && err.message ? err.message : 'Something went wrong.'));
-    }
-    submit.disabled = false;
-    submit.textContent = orig;
-  });
-
-  /* Package-reserve admin email (Oct 26, 2026): fire-and-forget ping
-     to the notify-admin-new-order Edge Function after a successful
-     reserve. Same rules as the pending-ad email: signed-in callers
-     only (JWT bearer), recipient hardcoded server-side to
-     hello@classiflip.com, no key in this file, browser never calls
-     api.resend.com directly. Failures are swallowed on purpose. */
-  function notifyAdminNewOrder(order) {
-    try {
-      var client = getClient();
-      if (!client) return;
-      client.auth.getSession().then(function (s) {
-        var token = s && s.data && s.data.session && s.data.session.access_token;
-        if (!token) return;
-        fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/notify-admin-new-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-          body: JSON.stringify(order)
-        }).catch(function () {});
-      }).catch(function () {});
-    } catch (e) {}
-  }
-
-
-  /* Buyer reserve-confirmation email (Dec 5, 2026 — restored; the call
-     was lost in the Dec 2 cf-orders rebuild): fire-and-forget ping to
-     the notify-buyer-reserve-confirmation Edge Function right after a
-     successful reserve, beside the admin alert. The function reads the
-     order row itself and emails the BUYER their safety-net confirmation
-     (spot reserved, order number, create-your-account with this email).
-     Signed-in callers only (JWT bearer); failures are swallowed on
-     purpose — the reserve stands regardless. */
-  function notifyBuyerReserveConfirmation(order) {
-    try {
-      var client = getClient();
-      if (!client) return;
-      client.auth.getSession().then(function (s) {
-        var token = s && s.data && s.data.session && s.data.session.access_token;
-        if (!token) return;
-        fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/notify-buyer-reserve-confirmation', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-          body: JSON.stringify(order)
-        }).catch(function () {});
-      }).catch(function () {});
-    } catch (e) {}
-  }
-
-  /* ---------- Advertise-pay boost Interac reserve (Oct 26, 2026) ----
-   * Option 1, approved Oct 26: the boost card on advertise-pay.html
-   * has only a placeholder Stripe button, so this adds the working
-   * Interac path WITHOUT touching that button (a known launch gate).
-   * A boost requires a listing, so the flow is:
-   *   1. Buyer clicks "Reserve with Interac e-Transfer →" on the
-   *      boost card -> the #boostReserve panel opens.
+  /* ---------- Advertise-pay boost card reserve (v1.2, card-only) ----
+   * The boost card's "Pay securely" link opens this panel (a picker
+   * of the buyer's own ACTIVE ads, signed-in only) instead of going
+   * straight to Stripe: a boost needs a listing, and the Stripe link
+   * must carry the boosts row id so the webhook can activate the
+   * right boost on payment. Flow:
+   *   1. Buyer clicks "Pay securely" on the boost card -> the
+   *      #boostReserve panel opens.
    *   2. Signed-out buyers see a sign-in notice (this page and the
    *      Dashboard have no sign-in form; index.html does) and are
    *      sent to sign in / Dashboard. No picker, no insert.
@@ -417,21 +129,19 @@
    *      (seller_id = auth.uid(), status = 'active' — the same
    *      rule the boosts_create policy enforces, so the insert
    *      cannot target someone else's ad).
-   *   4. Reserve inserts a Pending row in public.boosts
-   *      (payment_method 'etransfer', amount 2.99; payment_ref is
-   *      the DB-generated BST code) and shows the BST code plus the
-   *      Interac instructions, mirroring the dashboard real boost
-   *      flow's honest copy ("Payment sent — Martin activates your
-   *      boost"). NO fake "Ad boosted!" state: the boost only goes
-   *      live when Martin activates it.
-   *   5. If the BST code cannot be read back, the row is rolled
-   *      back and the step-5 SQL error is shown — a code-less
-   *      Pending boost is never left behind (same rule as the
-   *      dashboard flow).
+   *   4. "Pay by card · $2.99" inserts a Pending row in
+   *      public.boosts (payment_method 'stripe', amount 2.99;
+   *      payment_ref is the DB-generated BST code) and opens the
+   *      $2.99 Stripe Payment Link with the row id as
+   *      ?client_reference_id=. The webhook activates the boost
+   *      automatically once Stripe confirms payment. If the BST
+   *      code cannot be read back, the row is rolled back — a
+   *      code-less Pending boost is never left behind (same rule
+   *      as the dashboard flow).
    * This section never touches PACKAGES, the order form, or the
-   * placeholder Stripe button. */
+   * package Pay buttons. */
   var BOOST_PRICE = 2.99;
-  var BOOST_ADMIN_EMAIL = 'hello@classiflip.com';
+  var BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
   var boostAdsById = {};
 
   function boostNotice(t) {
@@ -494,7 +204,7 @@
     boostShow('boostReserveForm');
   }
 
-  var boostLink = document.querySelector('[data-boost-interac]');
+  var boostLink = document.querySelector('[data-boost-card]');
   if (boostLink) boostLink.addEventListener('click', async function (e) {
     e.preventDefault();
     var panel = el('boostReserve');
@@ -540,7 +250,7 @@
     try {
       var ins = await client.from('boosts').insert([{
         listing_id: listingId, buyer_id: user.id,
-        amount: BOOST_PRICE, payment_method: 'etransfer', status: 'Pending'
+        amount: BOOST_PRICE, payment_method: 'stripe', status: 'Pending'
       }]).select('id').single();
       if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
       var codeRes = await client.from('boosts').select('payment_ref').eq('id', ins.data.id).maybeSingle();
@@ -555,6 +265,13 @@
       boostShow('boostReserveDone');
       boostNotice('');
       el('boostReserveDone').scrollIntoView({ behavior: 'smooth' });
+      /* Open Stripe with this boost's row id — the webhook activates
+         it on payment (same pattern as the dashboard + marketplace
+         card flows). New tab, same-tab fallback. */
+      var payUrl = BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(ins.data.id);
+      var win = null;
+      try { win = window.open(payUrl, '_blank'); } catch (e3) {}
+      if (!win) window.location.href = payUrl;
     } catch (err) {
       boostNotice('Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.'));
     }
@@ -566,7 +283,7 @@
    * The "Pay securely" buttons on advertise-pay.html now carry the real
    * Stripe Payment Links in their hrefs (one link per package). This
    * section adds the order code to the ride, reserve-first, exactly
-   * like the Interac flow above and the boost flow in cf-dashboard.js:
+   * like the boost flow in cf-dashboard.js:
    *   1. Buyer clicks "Pay securely" -> we insert a Pending row in
    *      public.orders (payment_method 'stripe') and the database
    *      hands back the sequential CF-XXXX order number.
@@ -589,7 +306,7 @@
    * Labels are reused from PACKAGES on purpose:
    * posting matches packages by label prefix (pkgFamilyOf /
    * pkgQuotaOf in cf-listings.js), so a card-bought order must carry
-   * the same label as its Interac twin. */
+   * the same label as the package. */
   var STRIPE_AMOUNTS = {
     'dealer-single': 9.99, 'dealer-lot-pack': 49.99, 'dealer-unlimited': 99.99,
     'agent-single': 19.99, 'agent-5-pack': 49.99, 'agent-unlimited': 89.99,
@@ -653,7 +370,7 @@
         href = FOUNDING_STRIPE_LINKS[realKey];
         pkgKey = realKey;
       }
-      /* Any founding button (Dec 1, 2026): same guards as the Interac
+      /* Any founding button (Dec 1, 2026): same guards as the package
          reserve — the lock-in checkbox must be ticked and the category
          must not be sold out. Intercepted up front so a failed guard
          never falls through to the button's href. */
@@ -733,14 +450,14 @@
           buyer_id: buyerId,
           payment_method: 'stripe',
           /* Founding card orders carry their category (the cap counts
-             it) and the 12-month lock-in term — same as the Interac
+             it) and the 12-month lock-in term — same as the package
              reserve. Standard orders stay null. */
           category: isFounding(pkgKey) ? (FOUNDING_CAT[pkgKey] || null) : null,
           term: isFounding(pkgKey) ? FOUNDING_TERM : null
         };
         var res = await client.from('orders').insert([row]).select('order_number').single();
         if (res.error && row.term && /term/i.test(res.error.message || '')) {
-          /* Same retry as the Interac reserve: the orders.term
+          /* Same retry as the package reserve: the orders.term
              migration may not have run yet. */
           delete row.term;
           res = await client.from('orders').insert([row]).select('order_number').single();

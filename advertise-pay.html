@@ -50,16 +50,16 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Hel
 .step .n{font-size:26px;font-weight:800;color:var(--orange);margin-bottom:6px}
 .step .t{font-size:15.5px;font-weight:700;color:var(--navy);margin-bottom:4px}
 .step .d{font-size:13.5px;color:var(--mu);line-height:1.55}
-.interac{background:#fff;border:1px solid var(--ln);border-radius:18px;padding:22px;box-shadow:var(--sh)}
-.interac h3{margin:0 0 6px;color:var(--navy);font-size:18px}
-.interac p{margin:0;color:var(--mu);font-size:14.5px;line-height:1.6}
-.interac a{color:var(--orange2);font-weight:700;text-decoration:none}
-.interac a:hover{text-decoration:underline}
+.paybox{background:#fff;border:1px solid var(--ln);border-radius:18px;padding:22px;box-shadow:var(--sh)}
+.paybox h3{margin:0 0 6px;color:var(--navy);font-size:18px}
+.paybox p{margin:0;color:var(--mu);font-size:14.5px;line-height:1.6}
+.paybox a{color:var(--orange2);font-weight:700;text-decoration:none}
+.paybox a:hover{text-decoration:underline}
 .trust{text-align:center;color:var(--mu);font-size:14px;line-height:1.6;max-width:720px;margin:0 auto 14px}
 .fineprint{text-align:center;color:var(--mu);font-size:12.5px;line-height:1.6;max-width:720px;margin:0 auto}
 footer{padding:28px 20px;text-align:center;color:var(--mu);font-size:13px}
 @media(max-width:640px){.top nav{display:none}.hero{padding:40px 16px 36px}}
-html[data-theme="dark"]{--bg:#07090D;--card:#12161F;--ink:#EDF2F9;--mu:#B9C6DA;--ln:#232B3A;--tint:#2B1A12;--sh:0 10px 30px rgba(0,0,0,.6);color-scheme:dark}html[data-theme="dark"] .boost{background:#12161F}html[data-theme="dark"] .step{background:#12161F}html[data-theme="dark"] .interac{background:#12161F}html[data-theme="dark"] .interac h3{color:var(--ink)}html[data-theme="dark"] .step .t{color:var(--ink)}.tbtn{display:flex;align-items:center;justify-content:center;color:#fff;margin-left:14px;width:40px;height:40px;border-radius:50%;border:1.5px solid rgba(255,255,255,.35);background:transparent;font-size:17px;cursor:pointer;padding:0;flex:0 0 auto}
+html[data-theme="dark"]{--bg:#07090D;--card:#12161F;--ink:#EDF2F9;--mu:#B9C6DA;--ln:#232B3A;--tint:#2B1A12;--sh:0 10px 30px rgba(0,0,0,.6);color-scheme:dark}html[data-theme="dark"] .boost{background:#12161F}html[data-theme="dark"] .step{background:#12161F}html[data-theme="dark"] .paybox{background:#12161F}html[data-theme="dark"] .paybox h3{color:var(--ink)}html[data-theme="dark"] .step .t{color:var(--ink)}.tbtn{display:flex;align-items:center;justify-content:center;color:#fff;margin-left:14px;width:40px;height:40px;border-radius:50%;border:1.5px solid rgba(255,255,255,.35);background:transparent;font-size:17px;cursor:pointer;padding:0;flex:0 0 auto}
 .site-footer{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:24px;margin-top:28px;padding:24px 20px 40px;border-top:1px solid var(--line,var(--ln,#D5DFEC))}
 .site-footer h3{margin:0 0 10px;font:800 14px/1.2 'Manrope',sans-serif;color:var(--navy,var(--ink,#18365F))}
 .site-footer p{margin:0;color:var(--muted,var(--mu,#68788F));font-size:13px;line-height:1.5}
@@ -114,7 +114,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <!-- Founding Stripe links live Dec 1, 2026 (11 links, 30-day trial). The href below is the entry tier only — the button pays for the tier picked in the order form (see FOUNDING_STRIPE_LINKS in cf-orders.js); this href is just the no-JS fallback. -->
 <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-weight:600;font-size:14px;line-height:1.5;cursor:pointer;text-align:left"><input type="checkbox" id="orderLockinHero" style="margin-top:3px;width:18px;height:18px;flex:0 0 auto"><span>Yes — lock in my founding price for 12 months, billed monthly from launch. I understand my first month is free, and that if I cancel early I'll repay the discounts I've received.</span></label>
 <a class="fpay" data-package="founding-advertiser" href="https://buy.stripe.com/dRmfZa5vigIiarh0IS7wA0d">Pay securely — claim founding rate</a>
-<a class="orderlink" data-order-package="founding-advertiser" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a>
+
 </div>
 </div>
 
@@ -131,13 +131,13 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$5.00 <small>/ mo</small></div><div class="nm">Single Ad</div><div class="ds">One vehicle, live for 30 days with a full photo gallery and your contact details on every view. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="founding-dealer-single" href="https://buy.stripe.com/dRmfZa5vigIiarh0IS7wA0d">Pay securely</a>
-<a class="orderlink" data-order-package="founding-dealer-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan"><div class="price">$25.00 <small>/ mo</small></div><div class="nm">Lot Pack</div><div class="ds">Twenty-five vehicle listings for the price of five, live for 30 days. Built for a full lot, managed from one dashboard.</div>
 <a class="pay" data-package="founding-dealer-lot-pack" href="https://buy.stripe.com/3cI14g4re0Jk6b18bk7wA0e">Pay securely</a>
-<a class="orderlink" data-order-package="founding-dealer-lot-pack" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$50.00 <small>/ mo</small></div><div class="nm">Dealer Unlimited</div><div class="ds">Your entire inventory, all month. Add and swap vehicles any time — AutoTrader charges $450–$2,000+ for this.</div>
 <a class="pay" data-package="founding-dealer-unlimited" href="https://buy.stripe.com/3cIbIU8Hu0JkdDt0IS7wA0f">Pay securely</a>
-<a class="orderlink" data-order-package="founding-dealer-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 <div class="fcat" data-cat="agents">
@@ -145,13 +145,13 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$10.00 <small>/ mo</small></div><div class="nm">Single Listing</div><div class="ds">One property, live for 30 days with a full photo gallery. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="founding-agent-single" href="https://buy.stripe.com/cNi4gs5viajU2YPfDM7wA0g">Pay securely</a>
-<a class="orderlink" data-order-package="founding-agent-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan"><div class="price">$25.00 <small>/ mo</small></div><div class="nm">5-Pack</div><div class="ds">Five listings for less than the price of three, live for 30 days. Great for active agents with a steady book.</div>
 <a class="pay" data-package="founding-agent-5-pack" href="https://buy.stripe.com/9B6dR2bTGcs28j9fDM7wA0h">Pay securely</a>
-<a class="orderlink" data-order-package="founding-agent-5-pack" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$45.00 <small>/ mo</small></div><div class="nm">Agent Unlimited</div><div class="ds">Unlimited listings, all month. Post every new listing the day you sign it, all from one dashboard.</div>
 <a class="pay" data-package="founding-agent-unlimited" href="https://buy.stripe.com/aFa00cbTG63EgPFdvE7wA0i">Pay securely</a>
-<a class="orderlink" data-order-package="founding-agent-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 <div class="fcat" data-cat="rentals">
@@ -159,10 +159,10 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$4.50 <small>/ mo</small></div><div class="nm">Single Rental Listing</div><div class="ds">One property, live for 30 days with full photo gallery. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="founding-rentals-single" href="https://buy.stripe.com/00w9AMcXK3Vw7f52R07wA0j">Pay securely</a>
-<a class="orderlink" data-order-package="founding-rentals-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$25.00 <small>/ mo</small></div><div class="nm">Landlord Unlimited</div><div class="ds">Every unit you manage, all month long. One simple price, managed from one dashboard.</div>
 <a class="pay" data-package="founding-rentals-unlimited" href="https://buy.stripe.com/9B6dR2cXK4ZA0QH63c7wA0k">Pay securely</a>
-<a class="orderlink" data-order-package="founding-rentals-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 <div class="fcat" data-cat="services">
@@ -170,7 +170,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$10.00 <small>/ mo</small></div><div class="nm">Solo Operator</div><div class="ds">Your trade, one listing, live for 30 days in front of customers near you — built for one-person operations. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="founding-services-single" href="https://buy.stripe.com/aFa14g3na4ZA56XezI7wA0l">Pay securely</a>
-<a class="orderlink" data-order-package="founding-services-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 <div class="fcat" data-cat="jobs">
@@ -178,10 +178,10 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$4.50 <small>/ mo</small></div><div class="nm">Single Job Post</div><div class="ds">One opening, live for 30 days. Half the single-post price of the big boards, managed from your dashboard.</div>
 <a class="pay" data-package="founding-jobs-single" href="https://buy.stripe.com/14AaEQcXK1NogPF0IS7wA0m">Pay securely</a>
-<a class="orderlink" data-order-package="founding-jobs-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST FOR FREQUENT HIRING</span><div class="price">$25.00 <small>/ mo</small></div><div class="nm">Employer Unlimited</div><div class="ds">Post as many openings as you need, all month. One simple price for your whole hiring pipeline.</div>
 <a class="pay" data-package="founding-jobs-unlimited" href="https://buy.stripe.com/fZu00c0aYgIi9nd1MW7wA0n">Pay securely</a>
-<a class="orderlink" data-order-package="founding-jobs-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 </div>
@@ -192,13 +192,13 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$9.99 <small>/ mo</small></div><div class="nm">Single Ad</div><div class="ds">One vehicle, live for 30 days with a full photo gallery and your contact details on every view. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="dealer-single" href="https://buy.stripe.com/aFaeV6e1O63Ebvl1MW7wA02">Pay securely</a>
-<a class="orderlink" data-order-package="dealer-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan"><div class="price">$49.99 <small>/ mo</small></div><div class="nm">Lot Pack</div><div class="ds">Twenty-five vehicle listings for the price of five, live for 30 days. Built for a full lot, managed from one dashboard.</div>
 <a class="pay" data-package="dealer-lot-pack" href="https://buy.stripe.com/28E28k7Dqcs20QHcrA7wA03">Pay securely</a>
-<a class="orderlink" data-order-package="dealer-lot-pack" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$99.99 <small>/ mo</small></div><div class="nm">Dealer Unlimited</div><div class="ds">Your entire inventory, all month. Add and swap vehicles any time — AutoTrader charges $450–$2,000+ for this.</div>
 <a class="pay" data-package="dealer-unlimited" href="https://buy.stripe.com/cNifZa9LygIi1UL77g7wA00">Pay securely</a>
-<a class="orderlink" data-order-package="dealer-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 
@@ -208,13 +208,13 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$19.99 <small>/ mo</small></div><div class="nm">Single Listing</div><div class="ds">One property, live for 30 days with a full photo gallery. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="agent-single" href="https://buy.stripe.com/3cI5kwcXK1No2YP1MW7wA04">Pay securely</a>
-<a class="orderlink" data-order-package="agent-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan"><div class="price">$49.99 <small>/ mo</small></div><div class="nm">5-Pack</div><div class="ds">Five listings for less than the price of three, live for 30 days. Great for active agents with a steady book.</div>
 <a class="pay" data-package="agent-5-pack" href="https://buy.stripe.com/28E3co9LybnYczp9fo7wA06">Pay securely</a>
-<a class="orderlink" data-order-package="agent-5-pack" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$89.99 <small>/ mo</small></div><div class="nm">Agent Unlimited</div><div class="ds">Unlimited listings, all month. Post every new listing the day you sign it, all from one dashboard.</div>
 <a class="pay" data-package="agent-unlimited" href="https://buy.stripe.com/aFa8wI2j61No1UL0IS7wA07">Pay securely</a>
-<a class="orderlink" data-order-package="agent-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 
@@ -224,10 +224,10 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$8.99 <small>/ mo</small></div><div class="nm">Single Rental Listing</div><div class="ds">One property, live for 30 days with full photo gallery. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="rentals-single" href="https://buy.stripe.com/8x214g8HueAa8j92R07wA0b">Pay securely</a>
-<a class="orderlink" data-order-package="rentals-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST VALUE</span><div class="price">$49.99 <small>/ mo</small></div><div class="nm">Landlord Unlimited</div><div class="ds">Every unit you manage, all month long. One simple price, managed from one dashboard.</div>
 <a class="pay" data-package="rentals-unlimited" href="https://buy.stripe.com/3cIaEQ8Hu0JkfLB3V47wA0c">Pay securely</a>
-<a class="orderlink" data-order-package="rentals-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 
@@ -237,7 +237,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$19.99 <small>/ mo</small></div><div class="nm">Solo Operator</div><div class="ds">Your trade, one listing, live for 30 days in front of customers near you — built for one-person operations. Manage it any time from your advertiser dashboard.</div>
 <a class="pay" data-package="services-single" href="https://buy.stripe.com/4gMcMY7DqgIi0QH0IS7wA08">Pay securely</a>
-<a class="orderlink" data-order-package="services-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 
@@ -247,10 +247,10 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="plans">
 <div class="plan"><div class="price">$8.99 <small>/ mo</small></div><div class="nm">Single Job Post</div><div class="ds">One opening, live for 30 days. Half the single-post price of the big boards, managed from your dashboard.</div>
 <a class="pay" data-package="jobs-single" href="https://buy.stripe.com/00wcMYf5S63EgPF77g7wA09">Pay securely</a>
-<a class="orderlink" data-order-package="jobs-single" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 <div class="plan hl"><span class="chip">BEST FOR FREQUENT HIRING</span><div class="price">$49.99 <small>/ mo</small></div><div class="nm">Employer Unlimited</div><div class="ds">Post as many openings as you need, all month. One simple price for your whole hiring pipeline.</div>
 <a class="pay" data-package="jobs-unlimited" href="https://buy.stripe.com/9B67sE8Hu8bM6b11MW7wA0a">Pay securely</a>
-<a class="orderlink" data-order-package="jobs-unlimited" href="#orderForm" style="display:block;margin-top:10px;text-align:center;font-weight:700;color:#FFFFFF">Reserve with Interac e-Transfer →</a></div>
+</div>
 </div>
 </div>
 
@@ -259,13 +259,12 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <p>Extra visibility for any listing, whenever you need it.</p>
 <div class="boost">
 <div class="row"><div class="n">Listing Boost — 7 days<small>Pushes any ad to the top of its category, with a spot in the homepage boosted strip and rotation through the top carousel</small></div><span class="p">$2.99</span>
-<a class="pay" data-package="boost-listing" href="https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01">Pay securely</a></div>
-<div class="row"><div class="n">Prefer Interac e-Transfer?<small>Reserve with your BST code — Martin activates your boost, usually the same day</small></div><a class="pay" data-boost-interac href="#boostReserve" style="background:#203B62">Reserve with Interac e-Transfer →</a></div>
+<a class="pay" data-boost-card href="#boostReserve">Pay securely</a></div>
 </div>
 
-<div class="interac" id="boostReserve" style="display:none;margin-top:16px">
-<h3>Boost an ad with Interac e-Transfer</h3>
-<p>Pick one of your active ads. We create your boost reservation, you e-Transfer <b>$2.99</b> to <b>hello@classiflip.com</b> with your BST code in the message, and Martin activates your boost, usually the same day.</p>
+<div class="paybox" id="boostReserve" style="display:none;margin-top:16px">
+<h3>Boost an ad — pay by card</h3>
+<p>Pick one of your active ads. We create your boost reservation, you pay <b>$2.99</b> by card on Stripe, and your boost activates automatically once payment clears — it then runs 7 days, pinned first in its category.</p>
 <div id="boostReserveNotice" style="color:#7a8499;font-size:13px"></div>
 <div id="boostReserveSignedOut" style="display:none;margin-top:12px">
 <p style="margin:0 0 8px;color:#44506b">Please sign in first — boosts apply to your own active ads.</p>
@@ -274,12 +273,12 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div id="boostReserveForm" style="display:none;max-width:520px;margin-top:12px">
 <label style="font-weight:700">Your active ad <select id="boostListing" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px"></select></label>
 <div style="margin-top:10px">Price: <b>$2.99</b> CAD · 7 days from activation, pinned first in its category.</div>
-<button id="boostReserveSubmit" style="background:#203B62;color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:700;cursor:pointer;margin-top:12px">Reserve this boost</button>
+<button id="boostReserveSubmit" style="background:#203B62;color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:700;cursor:pointer;margin-top:12px">Pay by card · $2.99</button>
 </div>
 <div id="boostReserveDone" style="display:none;margin-top:14px;border:1.5px solid #1e7d32;border-radius:12px;padding:16px">
 <div style="font-size:32px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:32px;height:32px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>
-<div style="font-weight:800;font-size:20px">Payment sent — Martin activates your boost</div>
-<p style="color:#44506b">Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b id="boostBstBig"></b> in the message. Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>
+<div style="font-weight:800;font-size:20px">Checkout opened — finish payment in the new tab</div>
+<p style="color:#44506b">Finish the <b>$2.99</b> card payment in the tab that just opened — your boost activates automatically once Stripe confirms it, as <b id="boostBstBig"></b>. It then runs 7 days, pinned first in its category.</p>
 <p style="color:#44506b">Boost ref: <b id="boostBstBig2"></b> · Ad: <span id="boostAdTitle"></span></p>
 <p><a href="dashboard.html">View my boosts on the Dashboard</a> · <a href="advertise.html">Back to Advertise</a></p>
 </div>
@@ -287,9 +286,9 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 </div>
 
 <div class="sect" id="orderForm">
-<div class="interac">
-<h3>Prefer Interac e-Transfer?</h3>
-<p>Reserve your package here — no card needed. We create your order, you e-Transfer the amount to <b>hello@classiflip.com</b> with your order number in the message, and Martin activates your package, usually the same day.</p>
+<div class="paybox">
+<h3>Pick your package — pay by card</h3>
+<p>Choose your package below. Founding spots: tick the Founding Member lock-in to claim your founding rate. Then hit <b>Pay securely</b> on your package card — card payments activate automatically once Stripe confirms them.</p>
 <div style="display:grid;gap:10px;max-width:520px;margin-top:12px">
 <label style="font-weight:700">Business name <input id="orderBusiness" required maxlength="80" placeholder="Your business name" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px"></label>
 <label style="font-weight:700">Your name <input id="orderName" required maxlength="80" placeholder="Your full name" style="width:100%;padding:11px;border:1.5px solid #ccd3e2;border-radius:10px;margin-top:4px"></label>
@@ -332,15 +331,9 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-weight:600;font-size:14px;line-height:1.5;cursor:pointer"><input type="checkbox" id="orderLockin" style="margin-top:3px;width:18px;height:18px;flex:0 0 auto"><span>Yes — lock in my founding price for 12 months, billed monthly from launch. I understand my first month is free, and that if I cancel early I'll repay the discounts I've received.</span></label>
 </div>
 <div>Amount: <b id="orderAmount">$5.00</b> CAD</div>
-<button id="orderSubmit" style="background:#203B62;color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:700;cursor:pointer">Reserve this package</button>
 <div id="orderNotice" style="color:#7a8499;font-size:13px"></div>
 </div>
-<div id="orderDone" style="display:none;margin-top:14px;border:1.5px solid #1e7d32;border-radius:12px;padding:16px">
-<div style="font-weight:800;font-size:20px">Order <span id="orderNumberBig"></span> reserved ✓</div>
-<p id="orderSummary" style="color:#44506b"></p>
-<p><b>Next step:</b> send an Interac e-Transfer for <b id="orderAmountBig"></b> to <b>hello@classiflip.com</b> with <b id="orderNumberBig2"></b> in the message. Your package will be activated within 24 hours of payment confirmation. Your 30 days start from activation, not from payment — and you'll get an email the moment it's live.</p>
-<p><a href="dashboard.html">View my orders on the Dashboard</a> · <a href="advertise.html">Back to Advertise</a></p>
-</div>
+
 </div>
 </div>
 
@@ -350,7 +343,7 @@ html[data-theme="dark"] .cftabs a.on{color:#FF6B35}
 <div class="steps">
 <div class="step"><div class="n">1</div><div class="t">Pick your package</div><div class="d">Choose the plan that fits your business above and hit Pay securely.</div></div>
 <div class="step"><div class="n">2</div><div class="t">Pay on Stripe's secure checkout</div><div class="d">Pay by card, Apple Pay or Google Pay on Stripe's own checkout page. Your receipt is emailed to you automatically.</div></div>
-<div class="step"><div class="n">3</div><div class="t">Your ad goes live</div><div class="d">We confirm your payment and activate your package within 24 hours — your 30 days start from activation, and you'll get an email the moment it's live.</div></div>
+<div class="step"><div class="n">3</div><div class="t">Your ad goes live</div><div class="d">Stripe confirms your payment and your package activates automatically — your 30 days start from activation, and you'll get an email the moment it's live.</div></div>
 </div>
 </div>
 

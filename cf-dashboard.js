@@ -1,4 +1,4 @@
-/* ClassiFlip dashboard wiring v1.6 (step 4 + multi-photo + step 5 Boost + ad manager + business stats + package-holder auto-approve, Nov 25, 2026) — Supabase (marketplace-dev).
+/* ClassiFlip dashboard wiring v1.8 (step 4 + multi-photo + step 5 Boost + ad manager + business stats + package-holder auto-approve + admin comp-a-free-package, Dec 9, 2026) — Supabase (marketplace-dev).
  *
  * WHAT IT DOES (signed-in users only; logged-out visitors keep the demo):
  * - Replaces the demo listing cards with the signed-in user's REAL listings
@@ -8,12 +8,13 @@
  *   window.CFMessages.listThreads, the same module index.html uses).
  * - Replaces the demo stats with REAL counts (active, pending, unread, orders).
  * - Adds a "My orders" section: the user's own orders with status + expiry.
- * - Step 5 Boost (v1.2, Interac-first): a "Boost · $2.99" button on each
- *   ACTIVE own listing (never on pending / rejected / sold / expired);
- *   the mBoost modal reserves a Pending boosts row with a DB-generated
- *   BST code and shows honest "Payment sent — Martin activates your
- *   boost" copy + Interac instructions (no fake "Ad boosted!" state
- *   for real rows). A "My boosts" section shows the seller's own
+ * - Step 5 Boost (v1.2, card-only since v1.7, Dec 9, 2026): a
+ *   "Boost · $2.99" button on each ACTIVE own listing (never on
+ *   pending / rejected / sold / expired); the mBoost modal reserves
+ *   a Pending boosts row with a DB-generated BST code, then opens
+ *   Stripe — the webhook activates the boost on payment (no fake
+ *   "Ad boosted!" state for real rows). A "My boosts" section shows
+ *   the seller's own
  *   boosts; the Admin section gains pending-boosts (Activate · 7
  *   days), active-boosts (Expire) and expiring-within-3-days lists,
  *   mirroring the orders queue. Re-boost extends: activating a boost
@@ -23,6 +24,14 @@
  *   is_admin = true: the pending-ads queue (Approve -> active, Reject ->
  *   rejected) and the orders queue (Activate -> Active + 30-day expiry,
  *   Expiring soon, Expired), plus a computed "expiring within 3 days" list.
+ * - Comp a free package (v1.8, Dec 9, 2026): admin-only form above the
+ *   orders queue — look up a buyer by account email, pick a regular
+ *   package + 1 or 2 months, and it lands as an Active $0.00 'comp'
+ *   order (COMP badge in the orders list). No Stripe, no renewal:
+ *   it simply expires. The buyer gets the usual "package is live"
+ *   email, and the order counts for package-holder auto-approve
+ *   exactly like a paid one. Needs cf-comp-migration-paste.txt first
+ *   ('comp' payment method + admin_note column).
  * - Multi-photo (v1.1): pending queue cards show ALL of an ad's photos
  *   as thumbnails (from listing_photos), not just the cover — moderation
  *   sees every image before approving. Single-photo ads render exactly
@@ -176,16 +185,16 @@
   /* ---- Step 5 Boost (v1.2) ---- */
   var BOOST_PRICE = 2.99;
   var BOOST_DAYS = 7;
-  var BOOST_ADMIN_EMAIL = 'hello@classiflip.com';
   /* Stripe Payment Link for the $2.99 boost — LIVE Nov 30, 2026
      (was a REPLACE_WITH placeholder until the link was built).
      The card button (#boostCardPay) is shown only behind
      stripeLinkReady(), and the button inserts a Pending boosts row
      FIRST (payment_method 'stripe'), then opens this link with the
      boosts row id as ?client_reference_id= — same reserve-first
-     pattern as orders. Interac remains the other path; the buyer
-     picks one. Card payments auto-activate via the stripe-webhook
-     Edge Function. */
+     pattern as orders. Card is the ONLY payment path since v1.7
+     (Dec 9, 2026 — Interac removed: no auto-renewal, Martin would
+     have to chase monthly e-transfers for 12 months). Card
+     payments auto-activate via the stripe-webhook Edge Function. */
   var BOOST_PAYMENT_LINK = 'https://buy.stripe.com/8x26oA5vi8bMfLBfDM7wA01';
   function stripeLinkReady() {
     return BOOST_PAYMENT_LINK.indexOf('REPLACE_WITH') === -1;
@@ -230,7 +239,7 @@
 
 
   /* Restore the mBoost modal to its demo state (fake Pay button
-     visible, real Interac button hidden). Used only for the stale
+     visible, real card button hidden). Used only for the stale
      edge where the modal is reopened without a real target — the
      demo flow then works exactly as the page defines it. */
   function restoreBoostModalDemo() {
@@ -239,7 +248,7 @@
     var rp = el('boostRealPay'); if (rp) rp.style.display = 'none';
     var cp = el('boostCardPay'); if (cp) cp.style.display = 'none';
     var rd = el('boostRealDone'); if (rd) rd.classList.add('hidden');
-    var note = el('boostPayNote'); if (note) note.textContent = 'Secure checkout · Interac, Visa, Mastercard';
+    var note = el('boostPayNote'); if (note) note.textContent = 'Secure checkout · Visa, Mastercard, Apple Pay, Google Pay';
     var form = el('boostForm'); if (form) form.classList.remove('hidden');
     var bd = el('boostDone'); if (bd) bd.classList.add('hidden');
   }
@@ -806,7 +815,7 @@
       var ol = el('ordersList');
       if (ol) {
         if (!orders.length) {
-          ol.innerHTML = '<div class="notice">No orders yet — pick a package on the Advertise page and reserve it with Interac e-Transfer.</div>';
+          ol.innerHTML = '<div class="notice">No orders yet — pick a package on the Advertise page and pay by card on Stripe.</div>';
         } else {
           ol.innerHTML = orders.map(function (o) {
             var oDel = o.status === 'Pending'
@@ -1768,6 +1777,169 @@
     return sp;
   }
 
+  /* Comp a free package (v1.8, Dec 9, 2026 — Martin's ask: give free
+     packages to real-estate agents and car dealerships in January).
+     Admin-only form above the orders queue. It looks the buyer up by
+     account email (no account = no comp, they sign up first), then
+     inserts a $0.00 Active order with payment_method 'comp' and an
+     expiry 30 or 60 days out. No Stripe, no subscription, no renewal:
+     it simply expires. The buyer gets the same "package is live"
+     email a paid activation sends (notify-buyer-package-live only
+     needs an Active order id — it never looks at payment_method or
+     amount). The order counts for package-holder auto-approve exactly
+     like a paid one (the triggers only check Active + unexpired +
+     package family — never payment or amount), and it can never touch
+     founding spots: the founding-cap trigger only counts packages
+     starting 'Founding', and comps only offer regular packages.
+     Needs the comp migration first (cf-comp-migration-paste.txt):
+     'comp' added to the payment_method check + admin_note column.
+     The insert retries without admin_note / term if those columns
+     have not migrated yet, so an un-migrated database fails soft
+     with a plain message instead of a blank orders list. */
+
+  /* Regular packages ONLY — no founding keys here on purpose.
+     Labels match cf-orders.js PACKAGES exactly: orders.package
+     stores the display label, and posting/quota matching keys off
+     that label. Amount shown is the regular price (for reference
+     only — a comp always inserts amount 0). */
+  var COMP_PACKAGES = {
+    'dealer-single': ['Dealer Single Ad', 9.99],
+    'dealer-lot-pack': ['Dealer Lot Pack', 49.99],
+    'dealer-unlimited': ['Dealer Unlimited', 99.99],
+    'agent-single': ['Agent Single Listing', 19.99],
+    'agent-5-pack': ['Agent 5-Pack', 49.99],
+    'agent-unlimited': ['Agent Unlimited', 89.99],
+    'rentals-single': ['Rentals Single Listing', 8.99],
+    'rentals-unlimited': ['Rentals Landlord Unlimited', 49.99],
+    'services-single': ['Services Solo Operator', 19.99],
+    'jobs-single': ['Jobs Single Job Post', 8.99],
+    'jobs-unlimited': ['Jobs Employer Unlimited', 49.99]
+  };
+
+  function compBadge(o) {
+    if (!o || o.payment_method !== 'comp') return '';
+    return ' <span style="background:#f4511e;color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;vertical-align:middle">COMP · $0</span>';
+  }
+
+  /* One comp form per page load — renderAdmin re-runs on every
+     refresh(), but the form is a sibling of the orders list (not
+     inside it), so it survives re-renders; the guard below keeps
+     a second copy from ever appearing. */
+  var cfCompProfile = null;
+
+  async function buildCompForm(client) {
+    var ordersList = el('adminOrdersList');
+    if (!ordersList || el('cfCompBox')) return;
+    var opts = Object.keys(COMP_PACKAGES).map(function (k) {
+      var p = COMP_PACKAGES[k];
+      return '<option value="' + esc(k) + '"' + (k === 'agent-unlimited' ? ' selected' : '') + '>' + esc(p[0]) + ' — $' + p[1].toFixed(2) + '/mo</option>';
+    }).join('');
+    var box = document.createElement('div');
+    box.id = 'cfCompBox';
+    box.className = 'notice';
+    box.style.borderColor = 'var(--orange)';
+    box.innerHTML =
+      '<div style="font-weight:800;margin-bottom:4px">Comp a free package — admin only</div>' +
+      '<div class="hint" style="margin-bottom:10px">Free package for a real-estate agent or car dealership. No Stripe, no renewal — it simply expires. The buyer gets the usual "package is live" email and can post like a paid package-holder.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+      '<input id="cfCompEmail" placeholder="Buyer account email" style="flex:2;min-width:220px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;font-size:14.5px">' +
+      '<button class="btn gho" id="cfCompFind" type="button">Find account</button></div>' +
+      '<div id="cfCompFound" style="font-size:13px;margin-bottom:8px;color:var(--mu)">Enter their account email first — they must have signed up already.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+      '<input id="cfCompBiz" placeholder="Business name" style="flex:2;min-width:200px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;font-size:14.5px">' +
+      '<select id="cfCompPkg" style="flex:2;min-width:200px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;font-size:14.5px">' + opts + '</select>' +
+      '<select id="cfCompMonths" style="flex:1;min-width:130px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;font-size:14.5px">' +
+      '<option value="1" selected>1 month (30 days)</option><option value="2">2 months (60 days)</option></select></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<input id="cfCompNote" placeholder="Note (optional) — e.g. Launch giveaway, Jonathan Santos office" style="flex:2;min-width:220px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;font-size:14.5px">' +
+      '<button class="btn pri" id="cfCompSubmit" type="button">Comp package — $0.00</button></div>' +
+      '<div id="cfCompMsg" style="font-size:13px;margin-top:8px"></div>';
+    ordersList.parentNode.insertBefore(box, ordersList);
+
+    var findBtn = el('cfCompFind');
+    if (findBtn) findBtn.onclick = async function () {
+      var em = (el('cfCompEmail').value || '').trim().toLowerCase();
+      var st = el('cfCompFound');
+      cfCompProfile = null;
+      if (!em || em.indexOf('@') === -1) { if (st) st.textContent = 'Enter a full email address first.'; return; }
+      if (st) st.textContent = 'Looking up…';
+      try {
+        /* ilike for a case-insensitive match; escape LIKE wildcards so
+           an odd email can't match the whole table. */
+        var pat = em.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+        var r = await client.from('profiles').select('id,email,display_name,phone').ilike('email', pat).maybeSingle();
+        if (r.error) throw r.error;
+        if (!r.data) { if (st) st.textContent = 'No account with that email yet — ask them to sign up first.'; return; }
+        cfCompProfile = r.data;
+        try {
+          var bp = await client.from('business_profiles').select('display_name').eq('id', r.data.id).maybeSingle();
+          if (bp && !bp.error && bp.data && bp.data.display_name) cfCompProfile.biz = bp.data.display_name;
+        } catch (e2) {}
+        var biz = el('cfCompBiz');
+        if (biz && !biz.value) biz.value = cfCompProfile.biz || cfCompProfile.display_name || '';
+        if (st) st.textContent = 'Found: ' + (cfCompProfile.display_name || cfCompProfile.email) + ' · ' + cfCompProfile.email;
+      } catch (err) {
+        if (st) st.textContent = 'Lookup failed: ' + (err && err.message ? err.message : 'unknown error');
+      }
+    };
+
+    var sub = el('cfCompSubmit');
+    if (sub) sub.onclick = async function () {
+      var msg = el('cfCompMsg');
+      function fail(t) { if (msg) msg.textContent = t; }
+      if (!cfCompProfile) { fail('Find the account first — enter their email and hit "Find account".'); return; }
+      var key = el('cfCompPkg') ? el('cfCompPkg').value : '';
+      var pkg = COMP_PACKAGES[key];
+      if (!pkg) { fail('Pick a package.'); return; }
+      var months = (el('cfCompMonths') && el('cfCompMonths').value === '2') ? 2 : 1;
+      var biz = ((el('cfCompBiz') && el('cfCompBiz').value) || '').trim() || cfCompProfile.biz || cfCompProfile.display_name || cfCompProfile.email.split('@')[0];
+      var note = ((el('cfCompNote') && el('cfCompNote').value) || '').trim() || null;
+      var exp = new Date(Date.now() + months * 30 * 24 * 3600 * 1000).toISOString();
+      var orig = sub.textContent;
+      sub.disabled = true; sub.textContent = 'Working…';
+      try {
+        /* Duplicate guard: an Active (or Expiring soon) order for the
+           same package that has not expired yet. */
+        var dup = await client.from('orders').select('id,expires_at')
+          .eq('buyer_id', cfCompProfile.id).eq('package', pkg[0])
+          .in('status', ['Active', 'Expiring soon']).gt('expires_at', new Date().toISOString())
+          .order('expires_at', { ascending: false }).limit(1);
+        if (dup.data && dup.data.length) {
+          if (!window.confirm('They already have an active ' + pkg[0] + ' until ' + fullDate(dup.data[0].expires_at) + '. Comp another one anyway?')) { sub.disabled = false; sub.textContent = orig; return; }
+        }
+        var row = {
+          business_name: biz, package: pkg[0], amount: 0,
+          buyer_name: cfCompProfile.display_name || '', buyer_email: cfCompProfile.email,
+          buyer_phone: cfCompProfile.phone || null, buyer_id: cfCompProfile.id,
+          payment_method: 'comp', status: 'Active', expires_at: exp,
+          category: null, term: null, admin_note: note
+        };
+        var ins = await client.from('orders').insert(row).select('id,order_number,expires_at').single();
+        if (ins.error && ins.error.message && /admin_note/i.test(ins.error.message)) {
+          /* admin_note column missing (comp migration not pasted yet) — retry without it. */
+          delete row.admin_note;
+          ins = await client.from('orders').insert(row).select('id,order_number,expires_at').single();
+        }
+        if (ins.error && ins.error.message && /term/i.test(ins.error.message)) {
+          /* Same retry as the paid reserve: the orders.term migration may not have run yet. */
+          delete row.term;
+          ins = await client.from('orders').insert(row).select('id,order_number,expires_at').single();
+        }
+        if (ins.error) throw ins.error;
+        /* Same "package is live" email a paid activation sends. */
+        notifyBuyer('notify-buyer-package-live', { order_id: ins.data.id });
+        say('Comped ' + pkg[0] + ' to ' + cfCompProfile.email + ' — ' + ins.data.order_number + ', live until ' + fullDate(ins.data.expires_at) + ' ($0.00, no renewal).');
+        if (msg) msg.textContent = 'Done — ' + ins.data.order_number + ' is Active until ' + fullDate(ins.data.expires_at) + '. The buyer got the usual "package is live" email.';
+        refresh();
+      } catch (err) {
+        var m = err && err.message ? err.message : 'unknown error';
+        fail('Comp failed: ' + m + ((/payment_method|comp/i.test(m)) ? ' — run cf-comp-migration-paste.txt in the SQL Editor first, then try again.' : ''));
+      } finally {
+        sub.disabled = false; sub.textContent = orig;
+      }
+    };
+  }
+
   async function renderAdmin(client) {
     /* Site pause switch (admin only): read the single site_settings
        row, show its state, and let the admin flip it. Until the
@@ -2004,8 +2176,15 @@
     var allOrders = [];
     try {
       var orr = await client.from('orders')
-        .select('id,order_number,business_name,package,amount,buyer_name,buyer_email,buyer_phone,status,expires_at,created_at,term')
+        .select('id,order_number,business_name,package,amount,buyer_name,buyer_email,buyer_phone,status,expires_at,created_at,term,payment_method,admin_note')
         .order('created_at', { ascending: false }).limit(100);
+      if (orr && orr.error) {
+        /* admin_note column missing (comp migration not pasted yet) —
+           retry without it; COMP badges simply stay hidden. */
+        orr = await client.from('orders')
+          .select('id,order_number,business_name,package,amount,buyer_name,buyer_email,buyer_phone,status,expires_at,created_at,term,payment_method')
+          .order('created_at', { ascending: false }).limit(100);
+      }
       if (orr && orr.data) allOrders = orr.data;
     } catch (e) {}
     if (!allOrders.length) {
@@ -2013,10 +2192,10 @@
     } else {
       if (ordersList) {
         ordersList.innerHTML = allOrders.map(function (o) {
-          return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.business_name || '') + ' ' + pillForOrder(o.status) + '</div>' +
+          return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.business_name || '') + ' ' + pillForOrder(o.status) + compBadge(o) + '</div>' +
             '<div class="p">' + money(o.amount) + ' · ' + esc(o.package || '') + '</div>' +
             '<div class="s">' + esc(o.buyer_name || '') + (o.buyer_email ? ' · ' + esc(o.buyer_email) : '') + (o.buyer_phone ? ' · ' + esc(o.buyer_phone) : '') +
-            ' · ordered ' + fullDate(o.created_at) + (o.expires_at ? ' · expires ' + fullDate(o.expires_at) : '') + orderTermSuffix(o) + '</div></div>' +
+            ' · ordered ' + fullDate(o.created_at) + (o.expires_at ? ' · expires ' + fullDate(o.expires_at) : '') + orderTermSuffix(o) + (o.admin_note ? ' · note: ' + esc(o.admin_note) : '') + '</div></div>' +
             '<div class="acts"><button class="btn pri" data-cf-order-activate="' + esc(o.id) + '">Activate · 30 days</button>' +
             '<button class="btn gho" data-cf-order-soon="' + esc(o.id) + '">Expiring soon</button>' +
             '<button class="btn gho danger" data-cf-order-expire="' + esc(o.id) + '">Expire</button></div></div>';
@@ -2033,11 +2212,13 @@
       });
       expList.innerHTML = soon.length
         ? soon.map(function (o) {
-            return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.business_name || '') + ' ' + pillForOrder(o.status) + '</div>' +
+            return '<div class="lcard"><div class="inf"><div class="t">' + esc(o.order_number) + ' · ' + esc(o.business_name || '') + ' ' + pillForOrder(o.status) + compBadge(o) + '</div>' +
               '<div class="s">Expires ' + fullDate(o.expires_at) + ' · ' + esc(o.package || '') + ' · ' + money(o.amount) + '</div></div></div>';
           }).join('')
         : '<div class="notice">Nothing expiring within 3 days.</div>';
     }
+
+    try { buildCompForm(client); } catch (e) {}
 
     setTabBadge('atabNOrders', allOrders.filter(function (o) { return o.status === 'Pending'; }).length, false);
 
@@ -2293,8 +2474,8 @@
     /* Step 5 Boost: open the mBoost modal for a REAL listing. The
        page's demo openBoost(name) path is untouched: this handler
        only runs for real cards (data-cf-boost), and it swaps the
-       modal into its real state — fake Pay button hidden, Interac
-       reserve + card buttons shown, honest note text. */
+       modal into its real state — fake Pay button hidden, card
+       button shown, honest note text. */
     var bb = e.target.closest ? e.target.closest('[data-cf-boost]') : null;
     if (bb) {
       boostListing = { id: bb.dataset.cfBoost, title: bb.dataset.cfBoostTitle || 'This ad' };
@@ -2304,74 +2485,15 @@
       var rd2 = el('boostRealDone'); if (rd2) rd2.classList.add('hidden');
       var fe2 = el('boostRealError'); if (fe2) { fe2.classList.add('hidden'); fe2.textContent = ''; }
       var fakePay2 = el('boostFakePay'); if (fakePay2) fakePay2.style.display = 'none';
-      var note2 = el('boostPayNote'); if (note2) note2.textContent = 'Pay by card on Stripe, or reserve with Interac e-Transfer — card payments activate automatically';
-      var rp2 = el('boostRealPay');
-      if (rp2) { rp2.style.display = ''; rp2.disabled = false; rp2.textContent = 'Reserve with Interac e-Transfer · $2.99'; }
+      var note2 = el('boostPayNote'); if (note2) note2.textContent = 'Pay by card on Stripe — your boost activates automatically once payment clears';
       var cp2 = el('boostCardPay');
       if (cp2) { cp2.style.display = stripeLinkReady() ? '' : 'none'; cp2.disabled = false; cp2.textContent = 'Pay by card · $2.99'; }
       try { if (typeof openM === 'function') openM('mBoost'); } catch (e2) {}
       return;
     }
-    /* Step 5 Boost: Interac reserve. Inserts the Pending boosts row
-       (the database generates the BST code via the step-5 SQL
-       default) and shows the honest confirmation + Interac
-       instructions. If the BST code cannot be read back, the row is
-       rolled back and the real error is shown — a code-less Pending
-       boost is never left behind, because Martin could never match
-       its payment. No Stripe path exists here by design: while
-       BOOST_PAYMENT_LINK is a placeholder, no button may open it. */
-    var realPay = e.target.closest ? e.target.closest('#boostRealPay') : null;
-    if (realPay) {
-      if (!boostListing) {
-        /* Stale modal state (reopened without a real target): hand
-           the modal back to the page's demo flow, untouched. */
-        restoreBoostModalDemo();
-        try { if (typeof boostPay === 'function') boostPay(); } catch (e2) {}
-        return;
-      }
-      var user = await getUser(client);
-      if (!user) { say('Please log in again to reserve a boost.'); return; }
-      realPay.disabled = true;
-      var rpOrig = realPay.textContent; realPay.textContent = 'Reserving…';
-      var errEl = el('boostRealError');
-      if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
-      try {
-        var ins = await client.from('boosts').insert([{
-          listing_id: boostListing.id, buyer_id: user.id,
-          amount: BOOST_PRICE, payment_method: 'etransfer', status: 'Pending'
-        }]).select('id').single();
-        if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
-        var codeRes = await client.from('boosts').select('payment_ref').eq('id', ins.data.id).maybeSingle();
-        var bst = codeRes && codeRes.data && codeRes.data.payment_ref;
-        if (codeRes.error || !bst) {
-          try { await client.from('boosts').delete().eq('id', ins.data.id); } catch (e2) {}
-          throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
-        }
-        var bform2 = el('boostForm'); if (bform2) bform2.classList.add('hidden');
-        var rdone = el('boostRealDone');
-        if (rdone) {
-          rdone.innerHTML = '<div class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div><h2>Payment sent — Martin activates your boost</h2>' +
-            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>' + esc(BOOST_ADMIN_EMAIL) + '</b> with <b>' + esc(bst) + '</b> in the message.<br>' +
-            'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
-            '<p class="sub">Boost ref: <b>' + esc(bst) + '</b> · Ad: ' + esc(boostListing.title) + '</p>' +
-            '<button class="btn dark" onclick="closeM(\'mBoost\')">Back to my listings</button>';
-          rdone.classList.remove('hidden');
-          try { playBoostSound(); } catch (e3) {}
-        }
-        boostListing = null;
-        realPay.disabled = false; realPay.textContent = rpOrig;
-        say('Boost reserved — ' + bst);
-        refresh();
-      } catch (err) {
-        realPay.disabled = false; realPay.textContent = rpOrig;
-        var rmsg = 'Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.');
-        if (errEl) { errEl.textContent = rmsg; errEl.classList.remove('hidden'); }
-        else say(rmsg);
-      }
-      return;
-    }
-    /* Step 5 Boost: card payment (Nov 30, 2026 — Phase 1 wiring).
-       Reserve-first, mirroring the Interac handler above and the
+    /* Step 5 Boost: card payment (Nov 30, 2026 — Phase 1 wiring;
+       the ONLY payment path since v1.7, Dec 9, 2026).
+       Reserve-first, mirroring the marketplace card flow and the
        boost spec §1 step 3: insert the Pending boosts row
        (payment_method 'stripe'), read back the DB-generated BST
        code, then open the $2.99 Payment Link in a new tab with the

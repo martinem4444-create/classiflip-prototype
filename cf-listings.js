@@ -1,7 +1,8 @@
-/* ClassiFlip real listings v1.22 — Supabase (marketplace-dev). Preview restored + multi-photo upload + post lands on View All + real rows marked LIVE LISTING + demo filler merged below real ads + step 5 Boost pinning + FCFS boost ordering (v1.9) + marketplace real boost button (v1.9) + package-default (v1.10) + dealer pages (v1.11) + dealer-choice gate (v1.12) + holder postNotice hide (v1.13) + v1.14 small-fix batch: fail message survives the modal reopen (was overwritten by the form updater) + business stats (v1.15): per-ad impressions/clicks recorded for the dashboard. + v1.17: mapRow passes created_at through for the marketplace fair-rotation ordering (Nov 8, 2026).
+/* ClassiFlip real listings v1.23 — Supabase (marketplace-dev). Preview restored + multi-photo upload + post lands on View All + real rows marked LIVE LISTING + demo filler merged below real ads + step 5 Boost pinning + FCFS boost ordering (v1.9) + marketplace real boost button (v1.9) + package-default (v1.10) + dealer pages (v1.11) + dealer-choice gate (v1.12) + holder postNotice hide (v1.13) + v1.14 small-fix batch: fail message survives the modal reopen (was overwritten by the form updater) + business stats (v1.15): per-ad impressions/clicks recorded for the dashboard. + v1.17: mapRow passes created_at through for the marketplace fair-rotation ordering (Nov 8, 2026).
  * Step 4: new posts insert as status='pending' (approval gate — hidden from the public fetch until an admin approves) + admin email notification via the notify-admin-pending-ad Edge Function (no key in site code).
  * v1.21 (Nov 25, 2026): package-holder auto-approve — a seller holding an Active, unexpired package for the ad's category (dashboard label map, see pkgCategoryOf) with quota left inserts as status='active' instead and gets no admin email; the success UI says the ad is live. The step-4 guard trigger permits that one transition for matching package holders once cf-pkg-autoapprove-migration.sql has run (ships with this version).
  * v1.22 (Dec 8, 2026): marketplace boost modal matches the dashboard — Pay by card button (Stripe $2.99 Payment Link, reserve-first) + Interac label shortened and both buttons grow to fit two lines + buyer-facing Interac address hello@classiflip.com (was mm905media@gmail.com) + stale admin-email comment corrected.
+ * v1.23 (Dec 9, 2026): CARD-ONLY checkout — Interac removed from the marketplace boost modal and the boost-at-post flow; Pay by card (Stripe) is the only payment path. Boost-at-post now creates a 'stripe' Pending row only when the ad is live (auto-approved); a pending ad shows a boost-it-once-live note instead — the Stripe webhook activates boosts on payment with no ad-status check, so a paid boost on a pending ad would burn its 7 days unseen.
  *
  * WHAT IT DOES:
  * - On page load, fetches listings with status 'active' (newest first)
@@ -720,7 +721,7 @@
          apply here: this is a pending ad, and the Pending boost
          waits for admin activation (7 days from activation),
          ideally when the ad is approved. */
-      var wantBoost = false, boostCode = null, boostErr = null;
+      var wantBoost = false, boostCode = null, boostId = null, boostErr = null, boostPending = false;
       try {
         var _planEl = document.getElementById('carPostingPlan');
         var _catEl = document.getElementById('adCategory');
@@ -940,29 +941,42 @@
           notifyAdminPendingAd({ id: ins.data.id, title: title, category: newRow.category, price: price });
         }
       } catch (e) {}
-      /* Boost-at-post reserve: a Pending boosts row for the new
-         listing, mirroring reserveRealBoost (same $2.99 Interac
-         reserve, same DB-generated BST code, same rollback on a
-         code-less row). RLS boosts_create allows own-listing
-         inserts regardless of listing status, so no migration is
-         needed. Failure here must NOT fail the post: the ad is
-         already pending, and the seller can still boost it from
-         the ad once it goes live. */
+      /* Boost-at-post reserve (v1.23, card-only): a Pending boosts
+         row for the new listing, payment_method 'stripe', same
+         DB-generated BST code, same rollback on a code-less row.
+         Only when the ad is LIVE (auto-approved) — the Stripe
+         webhook activates a paid boost immediately with no
+         ad-status check, so a paid boost on a pending ad would
+         burn its 7 days unseen. A pending ad gets no row and no
+         charge; the seller boosts it from the ad once it is live
+         (see boostPending below). RLS boosts_create allows
+         own-listing inserts regardless of listing status, so no
+         migration is needed. Failure here must NOT fail the post:
+         the ad is already pending, and the seller can still boost
+         it from the ad once it goes live. */
       if (wantBoost) {
-        try {
-          var bins = await client.from('boosts').insert([{
-            listing_id: ins.data.id, buyer_id: user.id,
-            amount: 2.99, payment_method: 'etransfer', status: 'Pending'
-          }]).select('id').single();
-          if (bins.error || !bins.data || !bins.data.id) throw bins.error || new Error('Could not reserve the boost.');
-          var bcode = await client.from('boosts').select('payment_ref').eq('id', bins.data.id).maybeSingle();
-          boostCode = bcode && bcode.data && bcode.data.payment_ref;
-          if (bcode.error || !boostCode) {
-            try { await client.from('boosts').delete().eq('id', bins.data.id); } catch (e2) {}
-            throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes).');
+        if (!autoApproved) {
+          /* Pending ad: no row, no charge — the seller boosts it
+             from the ad once it is live (see v1.23 header note). */
+          boostPending = true;
+        } else {
+          try {
+            var bins = await client.from('boosts').insert([{
+              listing_id: ins.data.id, buyer_id: user.id,
+              amount: 2.99, payment_method: 'stripe', status: 'Pending'
+            }]).select('id').single();
+            if (bins.error || !bins.data || !bins.data.id) throw bins.error || new Error('Could not reserve the boost.');
+            boostId = bins.data.id;
+            var bcode = await client.from('boosts').select('payment_ref').eq('id', bins.data.id).maybeSingle();
+            boostCode = bcode && bcode.data && bcode.data.payment_ref;
+            if (bcode.error || !boostCode) {
+              try { await client.from('boosts').delete().eq('id', bins.data.id); } catch (e2) {}
+              boostId = null;
+              throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes).');
+            }
+          } catch (berr) {
+            boostErr = berr && berr.message ? berr.message : 'Something went wrong.';
           }
-        } catch (berr) {
-          boostErr = berr && berr.message ? berr.message : 'Something went wrong.';
         }
       }
       /* Consume the preview ad, mirroring the page's own preview-post
@@ -998,25 +1012,34 @@
       if (mp) mp.scrollIntoView({ behavior: 'smooth' });
       var rn = document.getElementById('resultsNote');
       if (boostCode) {
-        if (rn) rn.textContent = autoApproved ? 'Your ad is live now — and your Boost is reserved (see the Boost instructions).' : 'Your ad is pending approval — and your Boost is reserved (see the Boost instructions).';
-        if (noticeEl) noticeEl.textContent = autoApproved ? 'Your ad is live now. Boost reserved — see the instructions.' : 'Your ad was posted and is awaiting approval. Boost reserved — see the instructions.';
-        /* Boost instructions modal, mirroring reserveRealBoost's
-           success screen: the seller needs the BST code and the
-           Interac address before anything else. Opens last, on
-           top of the refreshed grid. */
+        /* Card-only (v1.23): the boost row exists and is Pending
+           with payment_method 'stripe' — but the buyer still has
+           to pay. The modal's Pay button opens the Stripe link
+           with this boost's row id, and the webhook activates it
+           on payment. boostCode is only set when the ad is live
+           (see the wantBoost block above). Opens last, on top of
+           the refreshed grid. */
+        if (rn) rn.textContent = 'Your ad is live now — and your Boost is reserved (pay by card to activate it).';
+        if (noticeEl) noticeEl.textContent = 'Your ad is live now. Boost reserved — pay by card to activate it.';
         try {
           document.getElementById('detailTitle').textContent = 'Boost reserved';
           document.getElementById('detailBody').innerHTML =
             '<div style="max-width:440px;margin:0 auto;text-align:center">' +
             '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
-            '<h3 style="margin:10px 0 6px">Boost reserved — send $2.99 to activate it</h3>' +
-            '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(boostCode) + '</b> in the message.<br>' +
-            (autoApproved ? 'Your ad is live now — Martin activates your boost, and it then runs 7 days, pinned first in its category.</p>' : 'Your ad is still pending approval — Martin activates your boost once the ad is approved, and it then runs 7 days, pinned first in its category.</p>') +
+            '<h3 style="margin:10px 0 6px">Boost reserved — pay by card to activate it</h3>' +
+            '<p>Pay <b>$2.99</b> by card on Stripe — your boost activates automatically once payment clears, and it then runs 7 days, pinned first in its category.</p>' +
             '<p>Boost ref: <b>' + safe(boostCode) + '</b> · Ad: ' + safe(title) + '</p>' +
-            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfPostBoostDone">Done</button><button class="ghost" id="cfPostBoostAnother">Post another ad</button></div>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfPostBoostCard">Pay by card · $2.99</button><button class="ghost" id="cfPostBoostDone">Done</button><button class="ghost" id="cfPostBoostAnother">Post another ad</button></div>' +
             '</div>';
           if (typeof closeModals === 'function') closeModals();
           if (typeof openModal === 'function') openModal('detailModal');
+          var _bc = document.getElementById('cfPostBoostCard');
+          if (_bc) _bc.addEventListener('click', function () {
+            var _url = CF_BOOST_PAYMENT_LINK + '?client_reference_id=' + encodeURIComponent(boostId);
+            var _w = null;
+            try { _w = window.open(_url, '_blank'); } catch (e5) {}
+            if (!_w) window.location.href = _url;
+          });
           var _bd = document.getElementById('cfPostBoostDone');
           if (_bd && typeof closeModals === 'function') _bd.addEventListener('click', function () { closeModals(); });
           var _ba = document.getElementById('cfPostBoostAnother');
@@ -1024,8 +1047,8 @@
           try { playMarketplaceBoostSound(); } catch (e4) {}
         } catch (e) {}
       } else {
-        if (rn) rn.textContent = autoApproved ? 'Your ad is live now.' : (boostErr ? 'Your ad is pending approval — it will appear once Martin approves it. (The Boost reservation failed: ' + boostErr + ' — you can still boost the ad once it is live.)' : 'Your ad is pending approval — it will appear once Martin approves it.');
-        if (noticeEl) noticeEl.textContent = autoApproved ? 'Your ad is live now.' : (boostErr ? 'Your ad was posted and is awaiting approval. Boost reservation failed — boost it from the ad once live.' : 'Your ad was posted and is awaiting approval.');
+        if (rn) rn.textContent = autoApproved ? 'Your ad is live now.' : (boostPending ? 'Your ad is pending approval — it will appear once Martin approves it. Boost it from the ad once it is live.' : (boostErr ? 'Your ad is pending approval — it will appear once Martin approves it. (The Boost reservation failed: ' + boostErr + ' — you can still boost the ad once it is live.)' : 'Your ad is pending approval — it will appear once Martin approves it.'));
+        if (noticeEl) noticeEl.textContent = autoApproved ? 'Your ad is live now.' : (boostPending ? 'Your ad was posted and is awaiting approval. Boost it from the ad once it is live.' : (boostErr ? 'Your ad was posted and is awaiting approval. Boost reservation failed — boost it from the ad once live.' : 'Your ad was posted and is awaiting approval.'));
         /* Clear success box (Nov 1, 2026 — Martin's call): the no-boost
            path used to end on just that small results note, which was
            easy to miss. Now every real post ends on a proper box: a big
@@ -1045,7 +1068,7 @@
             (cfIsLive
               ? '<p>It is on the marketplace — buyers can find it and message you right away.</p>'
               : '<p>Every ad gets a quick human check before it goes public — that is how ClassiFlip stays free of spam and scams. Once your ad is approved it appears on the marketplace, and we will email you. There is nothing else you need to do.</p>') +
-            (boostErr ? '<p style="color:var(--muted)">Note: the Boost reservation did not go through — you can boost the ad from your dashboard once it is live.</p>' : '') +
+            (boostErr && !boostPending ? '<p style="color:var(--muted)">Note: the Boost reservation did not go through — you can boost the ad from your dashboard once it is live.</p>' : '') +
             '<p>Ad: <b>' + safe(title) + '</b></p>' +
             '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="primary" id="cfPostAnotherBtn">Post another ad</button><button class="ghost" id="cfPostDashBtn">Back to dashboard</button><button class="ghost" id="cfPostDoneBtn">Done</button></div>' +
             '</div>';
@@ -2062,9 +2085,9 @@
   /* Marketplace real boost button (v1.9): signed-in owners see a
      REAL "Boost · $2.99" on their own marketplace cards / detail
      view (rendered by the page's render() and the detail guard
-     below). It opens the REAL Interac reserve flow — a Pending
-     boosts row with a DB-generated BST code — mirroring the
-     dashboard real flow's copy and behaviour. Logged-out viewers
+     below). It opens the REAL card checkout — a Pending
+     boosts row with a DB-generated BST code, then Stripe —
+     mirroring the dashboard real flow's copy and behaviour. Logged-out viewers
      never see this button: they keep the page's EXISTING demo
      boost modal (fake Apple Pay/card, fanfare, fake boosted
      state), untouched. Gate, enforced at render AND at click
@@ -2101,15 +2124,12 @@
         '<p>Boost <b>' + safe(x.title) + '</b> for <b>$2.99</b> — it jumps to the top of search and category pages for <b>7 days</b>, wearing a BOOSTED badge buyers cannot miss.</p>' +
         '<div class="notice" id="cfRealBoostErr" style="display:none"></div>' +
         (cfBoostCardReady() ? '<button class="primary" id="cfRealBoostCard" style="width:100%;line-height:1.35;height:auto;padding:12px 14px">Pay by card · $2.99</button>' : '') +
-        '<button class="primary" id="cfRealBoostPay" style="width:100%;margin-top:10px;line-height:1.35;height:auto;padding:12px 14px">Reserve with Interac · $2.99</button>' +
-        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Pay by card on Stripe, or reserve with Interac e-Transfer — card payments activate automatically</p>' +
+        '<p style="color:#7a8499;font-size:13px;margin:12px 0 2px">Pay by card on Stripe — your boost activates automatically once payment clears</p>' +
         '</div>';
       if (typeof closeModals === 'function') closeModals();
       if (typeof openModal === 'function') openModal('detailModal');
       var cardBtn = document.getElementById('cfRealBoostCard');
       if (cardBtn) cardBtn.addEventListener('click', function () { payRealBoostByCard(x, cardBtn); });
-      var payBtn = document.getElementById('cfRealBoostPay');
-      if (payBtn) payBtn.addEventListener('click', function () { reserveRealBoost(x, payBtn); });
     } catch (err) {}
   }
   /* Marketplace boost sound: self-contained (same coin tones
@@ -2137,69 +2157,6 @@
       else run();
     } catch (e) {}
   }
-  async function reserveRealBoost(x, btn) {
-    var orig = btn.textContent;
-    var errEl = document.getElementById('cfRealBoostErr');
-    function showErr(msg) {
-      if (errEl) { errEl.textContent = msg; errEl.style.display = ''; }
-    }
-    try {
-      /* Re-check the gate at click time: the button only renders
-         for own active ads, but never trust render-time state for
-         a money-adjacent insert. */
-      if (!canRealBoost(x)) {
-        showErr('This boost option is only available for your own active ads. Please reload the page and try again.');
-        return;
-      }
-      var client = getClient();
-      if (!client) {
-        showErr('Could not reserve the boost: not connected. Please reload the page and try again.');
-        return;
-      }
-      var userRes = await client.auth.getUser();
-      var user = userRes && userRes.data && userRes.data.user;
-      if (!user) {
-        showErr('Please log in again to reserve a boost.');
-        return;
-      }
-      var pauseCheck2 = await isPausedForNonAdmin(client, user);
-      if (pauseCheck2) { showErr(pauseCheck2.note); return; }
-      btn.disabled = true;
-      btn.textContent = 'Reserving…';
-      /* Mirror of the dashboard real reserve: the database
-         generates the BST code (step-5 SQL default); the row is
-         read back, and a code-less row is rolled back — Martin
-         could never match its payment. No Stripe path exists here
-         by design (Interac only in this build). */
-      var ins = await client.from('boosts').insert([{
-        listing_id: x.id, buyer_id: user.id,
-        amount: 2.99, payment_method: 'etransfer', status: 'Pending'
-      }]).select('id').single();
-      if (ins.error || !ins.data || !ins.data.id) throw ins.error || new Error('Could not reserve the boost.');
-      var codeRes = await client.from('boosts').select('payment_ref').eq('id', ins.data.id).maybeSingle();
-      var bst = codeRes && codeRes.data && codeRes.data.payment_ref;
-      if (codeRes.error || !bst) {
-        try { await client.from('boosts').delete().eq('id', ins.data.id); } catch (e2) {}
-        throw new Error('The step-5 SQL has not been run yet — boosts need it first (BST codes). Run supabase/cf-boost-migration.sql, then try again.');
-      }
-      document.getElementById('detailBody').innerHTML =
-        '<div style="max-width:440px;margin:0 auto;text-align:center">' +
-        '<div style="font-size:44px;line-height:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:44px;height:44px;vertical-align:middle"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>' +
-        '<h3 style="margin:10px 0 6px">Payment sent — Martin activates your boost</h3>' +
-        '<p>Send <b>$2.99</b> by Interac e-Transfer to <b>hello@classiflip.com</b> with <b>' + safe(bst) + '</b> in the message.<br>' +
-        'Martin activates your boost, usually the same day — it then runs 7 days, pinned first in its category.</p>' +
-        '<p>Boost ref: <b>' + safe(bst) + '</b> · Ad: ' + safe(x.title) + '</p>' +
-        '<button class="primary" id="cfRealBoostDone">Done</button>' +
-        '</div>';
-      try { playMarketplaceBoostSound(); } catch (e3) {}
-      var doneBtn = document.getElementById('cfRealBoostDone');
-      if (doneBtn && typeof closeModals === 'function') doneBtn.addEventListener('click', function () { closeModals(); });
-    } catch (err) {
-      btn.disabled = false;
-      btn.textContent = orig;
-      showErr('Could not reserve the boost: ' + (err && err.message ? err.message : 'Something went wrong.'));
-    }
-  }
   async function payRealBoostByCard(x, btn) {
     var orig = btn.textContent;
     var errEl = document.getElementById('cfRealBoostErr');
@@ -2207,7 +2164,7 @@
       if (errEl) { errEl.textContent = msg; errEl.style.display = ''; }
     }
     try {
-      /* Same click-time gate as the Interac path: own active ads only. */
+      /* Same click-time gate as the modal: own active ads only. */
       if (!canRealBoost(x)) {
         showErr('This boost option is only available for your own active ads. Please reload the page and try again.');
         return;

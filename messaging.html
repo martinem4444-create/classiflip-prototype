@@ -286,7 +286,7 @@ if(!cur){try{var q2=new URLSearchParams(location.search).get('thread');if(q2&&TH
   pushMine=function(text,offer){try{recentMine[cur+'|'+text]=Date.now();}catch(e){}_pm(text,offer);};
   function clockOf(iso){try{var d=new Date(iso);var h=d.getHours(),m=('0'+d.getMinutes()).slice(-2),ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+m+' '+ap;}catch(e){return nowT();}}
   function findThread(listingId,otherId){var id='live:'+listingId+':'+otherId;for(var i=0;i<THREADS.length;i++){if(THREADS[i].id===id)return THREADS[i];}return null;}
-  function scrollEnd(){var mm=$('msgs');if(mm)mm.scrollTop=mm.scrollHeight;}
+  function scrollEnd(){var mm=$('msgs');if(!mm)return;if(mm.scrollHeight-mm.scrollTop-mm.clientHeight<160)mm.scrollTop=mm.scrollHeight;}
   function mergeThreads(){
     if(!window.CFMessages.listThreads)return;
     window.CFMessages.listThreads().then(function(real){

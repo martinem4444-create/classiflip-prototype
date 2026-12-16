@@ -1,4 +1,4 @@
-/* ClassiFlip real messages v1 — Supabase (marketplace-dev).
+/* ClassiFlip real messages v2 (Dec 15, 2026 live-sync hardening) — Supabase (marketplace-dev).
    Real threads + sends; demo fallback preserved. Reuses window.CFAuth.client (no keys).
    RLS: messages_participants — only the two people in a chat can read; inserts require sender_id = auth.uid().
    Note: both parties need a profiles row (FK), so in testing state each tester needs the manual SQL row first. */
@@ -192,11 +192,66 @@
     return send(listingId, sellerId, body);
   }
 
-  /* For the marketplace detail thread: seller + history for one listing. */
+  /* For the marketplace detail thread: seller + history for one listing.
+     Dec 15, 2026: also records the open ad-page thread so the auto-sync
+     below can keep it live (that thread previously loaded once and never
+     updated — replies only appeared after a refresh). The exact DOM
+     element is remembered so a later demo/other thread is never touched. */
   async function loadThread(listingId) {
     var sellerId = await getSellerId(listingId);
     if (!sellerId) return { sellerId: null, msgs: [] };
-    return { sellerId: sellerId, msgs: await getMessages(listingId, sellerId) };
+    var msgs = await getMessages(listingId, sellerId);
+    try {
+      adThread = {
+        listingId: listingId, otherId: sellerId,
+        el: document.getElementById('threadMessages'),
+        sig: sigOf(msgs || [])
+      };
+      startAdSync();
+    } catch (e) {}
+    return { sellerId: sellerId, msgs: msgs };
+  }
+
+  /* Ad-page thread auto-sync (Dec 15, 2026): every 4s, refetch the open
+     ad thread through the same query as the initial load and re-render
+     ONLY when the contents changed. The compose box lives outside
+     #threadMessages, so typed text and focus are never touched; scroll
+     position is preserved unless the reader is already near the bottom. */
+  var adThread = null, adSyncIv = null;
+  function sigOf(msgs) {
+    if (!msgs || !msgs.length) return '0';
+    var last = msgs[msgs.length - 1];
+    return msgs.length + '|' + last[0] + '|' + last[1] + '|' + last[2];
+  }
+  function escHtml(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  async function syncAdThread() {
+    if (!adThread || !adThread.el) return;
+    if (document.getElementById('threadMessages') !== adThread.el) return;
+    var msgs = await getMessages(adThread.listingId, adThread.otherId);
+    if (!msgs) return;
+    if (!msgs.length && adThread.sig !== '0') return; /* transient error: never blank a thread */
+    var sig = sigOf(msgs);
+    if (sig === adThread.sig) return;
+    var el = adThread.el;
+    if (document.getElementById('threadMessages') !== el) return;
+    adThread.sig = sig;
+    var nearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 120;
+    var prevTop = el.scrollTop;
+    el.innerHTML = msgs.length
+      ? msgs.map(function (m) {
+          return '<div class="message-bubble ' + (m[0] === 'me' ? 'you' : 'seller') + '"><small>' +
+            (m[0] === 'me' ? 'You' : 'Seller') + '</small><p>' + escHtml(m[1]) + '</p></div>';
+        }).join('')
+      : '<div class="notice">No messages yet \u2014 say hello below.</div>';
+    el.scrollTop = nearBottom ? el.scrollHeight : prevTop;
+  }
+  function startAdSync() {
+    if (adSyncIv) return;
+    adSyncIv = setInterval(function () { syncAdThread().catch(function () {}); }, 4000);
   }
 
   async function markRead(listingId, otherId) {
@@ -209,28 +264,85 @@
     } catch (e) {}
   }
 
-  /* Realtime (Nov 1, 2026): live incoming messages without a refresh.
-     Requires public.messages in the supabase_realtime publication
-     (one-time SQL: cf-realtime-messages.sql). RLS still applies —
-     each user only receives events for threads they are part of.
+  /* Realtime (Nov 1, 2026) + live-sync hardening (Dec 15, 2026):
+     live incoming messages without a refresh. Requires public.messages
+     in the supabase_realtime publication (one-time SQL:
+     cf-realtime-messages.sql — run and verified Nov 1, 2026). RLS still
+     applies — each user only receives events for threads they are part of.
      handler(row, isMine): row is the inserted message; isMine is true
-     when the same account sent it from another browser/device. */
-  var rtChannel = null, rtHandler = null;
-  async function subscribe(handler) {
+     when the same account sent it from another browser/device.
+
+     Dec 15 hardening, after Martin's two-account test showed replies
+     landing in the DB but not appearing until refresh:
+     - subscribe() now WAITS for the auth client/session (retry up to
+       ~20s) instead of giving up silently if called too early;
+     - a dead/errored realtime channel is torn down and resubscribed;
+     - a 4-second polling fallback refetches new rows through the same
+       RLS query path as the initial load, so messages still appear
+       live even if the realtime socket/publication is unavailable.
+       Rows are deduped by id across both paths, so nothing doubles. */
+  var rtChannel = null, rtHandler = null, rtMe = null, rtSeen = {},
+      rtCursor = null, rtPollIv = null, rtRetryT = null, rtStarting = false;
+  function fireRow(row) {
+    if (!row || !row.id || rtSeen[row.id]) return;
+    rtSeen[row.id] = 1;
+    if (rtHandler) rtHandler(row, !!(rtMe && row.sender_id === rtMe));
+  }
+  async function pollNew() {
     var client = getClient();
-    var me = await getUser();
-    if (!client || !me || typeof client.channel !== 'function') return false;
-    if (rtChannel) { rtHandler = handler; return true; }
-    rtHandler = handler;
+    if (!client || !rtMe || !rtCursor) return;
     try {
-      rtChannel = client.channel('cf-inbox-' + me.id)
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'receiver_id=eq.' + me.id },
-          function (p) { if (rtHandler && p && p.new) rtHandler(p.new, false); })
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'sender_id=eq.' + me.id },
-          function (p) { if (rtHandler && p && p.new) rtHandler(p.new, true); })
-        .subscribe();
-      return true;
-    } catch (e) { rtChannel = null; return false; }
+      var res = await client.from('messages')
+        .select('id,listing_id,sender_id,receiver_id,body,is_read,created_at')
+        .or('sender_id.eq.' + rtMe + ',receiver_id.eq.' + rtMe)
+        .gt('created_at', rtCursor)
+        .order('created_at', { ascending: true })
+        .limit(50);
+      if (res.error || !res.data) return;
+      res.data.forEach(function (row) {
+        if (row.created_at > rtCursor) rtCursor = row.created_at;
+        fireRow(row);
+      });
+    } catch (e) {}
+  }
+  function startChannel(client) {
+    try {
+      rtChannel = client.channel('cf-inbox-' + rtMe)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'receiver_id=eq.' + rtMe },
+          function (p) { if (p && p.new) fireRow(p.new); })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'sender_id=eq.' + rtMe },
+          function (p) { if (p && p.new) fireRow(p.new); })
+        .subscribe(function (status) {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            var ch = rtChannel; rtChannel = null;
+            try { if (ch) client.removeChannel(ch); } catch (e) {}
+            clearTimeout(rtRetryT);
+            rtRetryT = setTimeout(function () {
+              if (rtHandler && !rtChannel) startChannel(client);
+            }, 3000);
+          }
+        });
+    } catch (e) { rtChannel = null; }
+  }
+  async function subscribe(handler) {
+    rtHandler = handler;
+    if (rtChannel || rtPollIv || rtStarting) return true;
+    rtStarting = true;
+    try {
+      for (var i = 0; i < 40; i++) {
+        var client = getClient();
+        var me = client ? await getUser() : null;
+        if (client && me) {
+          rtMe = me.id;
+          if (!rtCursor) rtCursor = new Date().toISOString();
+          if (typeof client.channel === 'function' && !rtChannel) startChannel(client);
+          if (!rtPollIv) rtPollIv = setInterval(function () { pollNew().catch(function () {}); }, 4000);
+          return true;
+        }
+        await new Promise(function (r) { setTimeout(r, 500); });
+      }
+      return false;
+    } finally { rtStarting = false; }
   }
 
   window.CFMessages = {

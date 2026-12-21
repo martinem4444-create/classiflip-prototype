@@ -1,4 +1,4 @@
-/* ClassiFlip dashboard wiring v1.8 (step 4 + multi-photo + step 5 Boost + ad manager + business stats + package-holder auto-approve + admin comp-a-free-package, Dec 9, 2026) — Supabase (marketplace-dev).
+/* ClassiFlip dashboard wiring v1.9 (step 4 + multi-photo + step 5 Boost + ad manager + business stats + package-holder auto-approve + admin comp-a-free-package + self-serve cancel via Stripe Customer Portal, Dec 9, 2026) — Supabase (marketplace-dev).
  *
  * WHAT IT DOES (signed-in users only; logged-out visitors keep the demo):
  * - Replaces the demo listing cards with the signed-in user's REAL listings
@@ -32,6 +32,14 @@
  *   email, and the order counts for package-holder auto-approve
  *   exactly like a paid one. Needs cf-comp-migration-paste.txt first
  *   ('comp' payment method + admin_note column).
+ * - Self-serve cancel (v1.9, Dec 9, 2026): the Billing modal Cancel
+ *   button now calls openCustomerPortal() — opens Stripe's Customer
+ *   Portal so the customer cancels there (cancel-at-period-end).
+ *   No Stripe subscription on file shows a friendly email-Martin
+ *   message instead of crashing. Needs the create-portal-session
+ *   Edge Function + webhook v3 (customer.subscription.deleted /
+ *   .updated). Early-cancel repayment is NOT enforced by the portal
+ *   (manual). Month-13 step-up still open.
  * - Multi-photo (v1.1): pending queue cards show ALL of an ad's photos
  *   as thumbnails (from listing_photos), not just the cover — moderation
  *   sees every image before approving. Single-photo ads render exactly
@@ -105,6 +113,41 @@
       }).catch(function () {});
     } catch (e) {}
   }
+
+
+  /* Self-serve cancellation (Dec 9, 2026): the old Cancel button
+     only showed a toast — it cancelled nothing. This calls the
+     create-portal-session Edge Function, which verifies the caller
+     owns an Active Stripe subscription and returns Stripe's Billing
+     Portal URL; the customer cancels there. The portal is configured
+     for cancel-at-period-end, so they keep the package until the
+     paid period runs out, and the webhook deactivates the order
+     when Stripe sends customer.subscription.deleted. */
+  async function openCustomerPortal(btn) {
+    try {
+      var b = btn || null;
+      if (b) { b.disabled = true; b.textContent = 'Opening…'; }
+      var client = getClient();
+      if (!client) throw new Error('not signed in');
+      var sess = await client.auth.getSession();
+      var tok = sess && sess.data && sess.data.session && sess.data.session.access_token;
+      if (!tok) throw new Error('Sign in first');
+      var resp = await fetch('https://dbgmyvjaavpmernaxnav.functions.supabase.co/create-portal-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+        body: JSON.stringify({})
+      });
+      var out = await resp.json().catch(function () { return {}; });
+      if (!resp.ok || !out.url) throw new Error(out.error || ('HTTP ' + resp.status));
+      window.location.href = out.url;
+    } catch (err) {
+      var msg = (err && err.message) ? err.message : 'unknown error';
+      if (msg === 'no_active_subscription') msg = 'No active card subscription found on your account — email hello@classiflip.com and Martin will cancel it for you.';
+      say('Could not open billing: ' + msg);
+      if (b) { b.disabled = false; b.textContent = 'Cancel'; }
+    }
+  }
+  window.openCustomerPortal = openCustomerPortal;
 
   function shortDate(iso) {
     try {

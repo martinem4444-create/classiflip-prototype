@@ -246,6 +246,10 @@ html:not([data-theme="light"]) .cftabs a.on{color:#FF6B35}
 </style> <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>/* CF detail photo larger on desktop v16 (Dec 1): detail dialog was 720px with a 50/50 split, so the photo was only ~326px wide. Kijiji-style: wider dialog + heavier photo column on desktop only. Mobile keeps the single-column stack. */
 @media(min-width:761px){#detailModal .dialog{width:min(1020px,100%)}#detailModal .detail{grid-template-columns:1.25fr 1fr;gap:28px}}</style>
+<style>/* CF mobile nav cleanup Dec 20, 2026: on phones/tablets (<=900px) the top header duplicated the bottom tab bar. Hide the top copies of Advertise / Stores / Dashboard / Messages; the bottom tab bar carries them on phones. Keep Waitlist, theme, Log in, Create account, Saved and Post an ad up top. Desktop (>900px) unchanged. */
+@media(max-width:900px){.nav-actions>a[href="advertise.html"],.nav-actions>a[href="stores.html"],.nav-actions>#dashLink,.nav-actions>#msgsLink{display:none!important}}
+.hcar-btn[hidden]{display:none!important}
+.hcar-ph{cursor:default}</style>
 </head>
 <body>
   <header class="topbar">
@@ -280,9 +284,9 @@ html:not([data-theme="light"]) .cftabs a.on{color:#FF6B35}
       <div class="hero-art"><div class="hero-side">
 
 <div class="hcar" id="heroCarousel" aria-label="Boosted listings">
-<div class="hcar-track" id="hcarTrack"><div class="hcar-slide hcar-ph" aria-hidden="true"><div class="hcar-ph-cap"><div class="t">Loading boosted listings&hellip;</div></div></div></div>
-<button class="hcar-btn prev" id="hcarPrev" aria-label="Previous">&#8249;</button>
-<button class="hcar-btn next" id="hcarNext" aria-label="Next">&#8250;</button>
+<div class="hcar-track" id="hcarTrack"><div class="hcar-slide hcar-ph"><div class="hcar-ph-cap"><div class="t">Your ad could be here &mdash; boost it for $2.99 / 7 days</div></div></div></div>
+<button class="hcar-btn prev" id="hcarPrev" aria-label="Previous" hidden>&#8249;</button>
+<button class="hcar-btn next" id="hcarNext" aria-label="Next" hidden>&#8250;</button>
 <div class="hcar-dots" id="hcarDots"></div>
 </div></div></div>
     </section>
@@ -1009,11 +1013,17 @@ openModal('detailModal');
   const boosted=listings.filter(x=>x.boostedEffective).sort(fcfsCompare);
   const samples=listings.filter(x=>x.featured&&!x.boostedEffective);
   const feats=boosted.concat(samples).slice(0,10);
-  track.innerHTML=feats.length?feats.map((x,i)=>`<div class="hcar-slide" data-view="${x.id}"><span class="hcar-tag">BOOSTED</span><img src="${x.photo||''}" alt="" ${i===0?'loading="eager" fetchpriority="high"':'loading="lazy"'} decoding="async"><div class="hcar-cap"><div class="t">${safe(x.title)}</div><div class="p">${money(x.price)}</div></div></div>`).join(''):'<div class="hcar-slide hcar-ph" aria-hidden="true"><div class="hcar-ph-cap"><div class="t">Loading boosted listings&hellip;</div></div></div>';
+  track.innerHTML=feats.length?feats.map((x,i)=>`<div class="hcar-slide" data-view="${x.id}"><span class="hcar-tag">BOOSTED</span><img src="${x.photo||''}" alt="" ${i===0?'loading="eager" fetchpriority="high"':'loading="lazy"'} decoding="async"><div class="hcar-cap"><div class="t">${safe(x.title)}</div><div class="p">${money(x.price)}</div></div></div>`).join(''):'<div class="hcar-slide hcar-ph"><div class="hcar-ph-cap"><div class="t">Your ad could be here &mdash; boost it for $2.99 / 7 days</div></div></div>';
   dots.innerHTML=feats.map((_,i)=>`<button data-dot="${i}" aria-label="Slide ${i+1}" class="${i===0?'on':''}"></button>`).join('');
   let cur=0;const n=feats.length;let timer=null;
-  const go=i=>{cur=(i+n)%n;track.style.transform=`translateX(-${cur*100}%)`;dots.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('on',j===cur));};
-  const auto=()=>{clearInterval(timer);timer=setInterval(()=>go(cur+1),5000);};
+  /* Dec 20, 2026: no arrows/dots/auto-rotate with 0 or 1 slides (placeholder or single boosted ad). */
+  const showNav=n>1;
+  document.getElementById('hcarPrev').hidden=!showNav;
+  document.getElementById('hcarNext').hidden=!showNav;
+  dots.hidden=!showNav;
+  if(!showNav)track.style.transform='';
+  const go=i=>{if(!n)return;cur=(i+n)%n;track.style.transform=`translateX(-${cur*100}%)`;dots.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('on',j===cur));};
+  const auto=()=>{clearInterval(timer);if(n>1)timer=setInterval(()=>go(cur+1),5000);};
   document.getElementById('hcarPrev').onclick=e=>{e.stopPropagation();go(cur-1);auto();};
   document.getElementById('hcarNext').onclick=e=>{e.stopPropagation();go(cur+1);auto();};
   dots.onclick=e=>{const d=e.target.closest('[data-dot]');if(d){go(Number(d.dataset.dot));auto();}};

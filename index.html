@@ -1033,10 +1033,13 @@ openModal('detailModal');
   const boosted=listings.filter(x=>x.boostedEffective).sort(fcfsCompare);
   const samples=listings.filter(x=>x.featured&&!x.boostedEffective);
   const feats=boosted.concat(samples).slice(0,10);
-  track.innerHTML=feats.length?feats.map((x,i)=>`<div class="hcar-slide" data-view="${x.id}"><span class="hcar-tag">BOOSTED</span><img src="${x.photo||''}" alt="" ${i===0?'loading="eager" fetchpriority="high"':'loading="lazy"'} decoding="async"><div class="hcar-cap"><div class="t">${safe(x.title)}</div><div class="p">${money(x.price)}</div></div></div>`).join(''):'<div class="hcar-slide hcar-ph"><div class="hcar-ph-cap"><div class="t">Your ad could be here &mdash; boost it for $2.99 / 7 days</div></div></div>';
-  dots.innerHTML=feats.map((_,i)=>`<button data-dot="${i}" aria-label="Slide ${i+1}" class="${i===0?'on':''}"></button>`).join('');
-  let cur=0;const n=feats.length;let timer=null;
-  /* Dec 20, 2026: no arrows/dots/auto-rotate with 0 or 1 slides (placeholder or single boosted ad). */
+  /* Dec 20, 2026 (Martin): the jazzy boost promo is a PERMANENT slide in the rotation, selling boosts between/after real ads — not just the empty state. It never displaces a paid boosted ad (real cap stays 10; promo is the extra last slide, max 11 total). Clicking it goes to advertise.html. */
+  const promoSlide='<div class="hcar-slide hcar-ph" data-cf-promo="boost" role="link" aria-label="Boost your ad for $2.99 for 7 days"><div class="hcar-ph-cap"><div class="t">Your ad could be here &mdash; boost it for $2.99 / 7 days</div></div></div>';
+  track.innerHTML=feats.map((x,i)=>`<div class="hcar-slide" data-view="${x.id}"><span class="hcar-tag">BOOSTED</span><img src="${x.photo||''}" alt="" ${i===0?'loading="eager" fetchpriority="high"':'loading="lazy"'} decoding="async"><div class="hcar-cap"><div class="t">${safe(x.title)}</div><div class="p">${money(x.price)}</div></div></div>`).join('')+promoSlide;
+  const slideCount=feats.length+1;
+  dots.innerHTML=Array.from({length:slideCount},(_,i)=>`<button data-dot="${i}" aria-label="Slide ${i+1}" class="${i===0?'on':''}"></button>`).join('');
+  let cur=0;const n=slideCount;let timer=null;
+  /* Dec 20, 2026: no arrows/dots/auto-rotate with a single slide total (promo alone, no real ads yet). One real ad + promo = 2 slides, so it rotates. */
   const showNav=n>1;
   document.getElementById('hcarPrev').hidden=!showNav;
   document.getElementById('hcarNext').hidden=!showNav;
@@ -1047,7 +1050,7 @@ openModal('detailModal');
   document.getElementById('hcarPrev').onclick=e=>{e.stopPropagation();go(cur-1);auto();};
   document.getElementById('hcarNext').onclick=e=>{e.stopPropagation();go(cur+1);auto();};
   dots.onclick=e=>{const d=e.target.closest('[data-dot]');if(d){go(Number(d.dataset.dot));auto();}};
-  track.onclick=e=>{const sl=e.target.closest('.hcar-slide');if(sl){const x=listings.find(y=>y.id===Number(sl.dataset.view));if(x)openListingDetail(x);}};
+  track.onclick=e=>{const sl=e.target.closest('.hcar-slide');if(!sl)return;if(sl.dataset.cfPromo){window.location.href='advertise.html';return;}const x=listings.find(y=>y.id===Number(sl.dataset.view));if(x)openListingDetail(x);};
   auto();
 }
 function renderFeatured(){

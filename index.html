@@ -249,7 +249,13 @@ html:not([data-theme="light"]) .cftabs a.on{color:#FF6B35}
 <style>/* CF mobile nav cleanup Dec 20, 2026: on phones (<=760px, matches bottom tab bar) the top header duplicated the bottom tab bar. Hide the top copies of Advertise / Stores / Dashboard / Messages; the bottom tab bar carries them on phones. Keep Waitlist, theme, Log in, Create account, Saved and Post an ad up top. Desktop/tablet (>760px) unchanged. */
 @media(max-width:760px){.nav-actions>a[href="advertise.html"],.nav-actions>a[href="stores.html"],.nav-actions>#dashLink,.nav-actions>#msgsLink{display:none!important}}
 .hcar-btn[hidden]{display:none!important}
-.hcar-ph{cursor:default}</style>
+.hcar-ph{cursor:default}
+/* CF JUST FLIPPED ticker centering Dec 20, 2026 (Martin QA): ticker inherited body line-height:1.55, so the uppercase label/scrolling text sat high in the orange bar. line-height:1 centres the glyphs; padding/margin compensated so bar height is unchanged. */
+#cfTicker{align-items:center}
+.cf-tick-label{display:inline-flex;align-items:center;line-height:1;padding:6px 10px}
+.cf-tick-viewport{align-items:center}
+.cf-tick-track{align-items:center;line-height:1;padding:13px 0}
+.cf-tick-item{line-height:1}</style>
 </head>
 <body>
   <header class="topbar">
